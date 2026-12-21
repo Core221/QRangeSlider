@@ -490,17 +490,34 @@ void RangeSlider::mousePressEvent(QMouseEvent *event) {
             moveFirst = (std::abs(clickedVal - first_.value) <= std::abs(clickedVal - second_.value));
         }
 
+        const int absButtons = style()->styleHint(QStyle::SH_Slider_AbsoluteSetButtons, &opt, this);
+        const bool jumpDirectly = (absButtons & event->button()) != 0;
+
+        auto resolveTarget = [&](double currentVal) {
+            if (jumpDirectly) {
+                return clickedVal;
+            }
+            const double pageStep = (stepSize_ > 0.0) ? stepSize_ * 10.0 : std::abs(to_ - from_) * 0.1;
+            return (clickedVal > currentVal) ? std::min(clickedVal, currentVal + pageStep) : std::max(clickedVal, currentVal - pageStep);
+        };
+
         if (moveFirst) {
-            first_.pressed = true;
+            const double targetVal = resolveTarget(first_.value);
+            first_.pressed = jumpDirectly;
             firstHandleActive_ = true;
-            setValues(clickedVal, second_.value);
-            updateNativePress(firstSlider_, true, r1);
+            setValues(targetVal, second_.value);
+            if (jumpDirectly) {
+                updateNativePress(firstSlider_, true, r1);
+            }
             emit firstMoved();
         } else {
-            second_.pressed = true;
+            const double targetVal = resolveTarget(second_.value);
+            second_.pressed = jumpDirectly;
             firstHandleActive_ = false;
-            setValues(first_.value, clickedVal);
-            updateNativePress(secondSlider_, true, r2);
+            setValues(first_.value, targetVal);
+            if (jumpDirectly) {
+                updateNativePress(secondSlider_, true, r2);
+            }
             emit secondMoved();
         }
     }
