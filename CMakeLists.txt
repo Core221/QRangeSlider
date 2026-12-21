@@ -28,8 +28,6 @@ if(QRANGESLIDER_BUILD_EXAMPLES)
     add_executable(QRangeSliderDemo examples/demo.cpp)
     target_link_libraries(QRangeSliderDemo PRIVATE QRangeSlider)
 
-    add_executable(QRangeSliderShowcase examples/showcase_gif.cpp)
-    target_link_libraries(QRangeSliderShowcase PRIVATE QRangeSlider)
 endif()
 
 
