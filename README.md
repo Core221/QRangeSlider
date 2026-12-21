@@ -1,61 +1,64 @@
 # QRangeSlider
 
-A dual-handle range slider widget for **Qt Widgets (Qt 6)** inspired by the QML `RangeSlider` API.  
-It preserves **100% native OS styling and animations** (Windows 11, macOS, Linux) out of the box while also supporting full **QSS property customization**.
+A dual-handle range slider widget for **Qt 6 (`QtWidgets`)** modeled after the Qt QML `RangeSlider` API.
 
+[![Build & Test](https://github.com)](https://github.com)
+[![License: MIT](https://shields.io)](LICENSE)
 
 ![QRangeSlider Demo](docs/demo.gif)
 
+## Motivation
+
+I originally built this widget for [quappo](https://github.com/core221/quappo), after searching in vain for a decent dual-handle range slider in C++ (`QtWidgets`). Most existing solutions are dated Qt 4/5 snippets that draw hardcoded shapes via `QPainter`—which look out of place on modern desktops like Windows 11 and miss native hover and press transitions.
+
+`QRangeSlider` renders masked native `QSlider` handles on top of a clipped native groove so it blends into the active platform style, while automatically switching to a custom vector renderer when `qproperty-*` colors or dimensions are configured via QSS.
 
 ## Features
 
-- **100% Native Look & Animations:** Uses masked native `QSlider` handles and native groove rendering so hover, press, and active-track animations match `QSlider` on Windows 11, macOS, and Linux.
-- **Full QSS Customization:** Automatically switches to custom vector rendering when `qproperty-*` colors or dimensions are set via stylesheets.
-- **QML-Inspired API:**
-  - Horizontal and vertical orientations (`Qt::Horizontal`, `Qt::Vertical`)
-  - Optional handle crossing (`crossing_enabled`, `handles_crossed`, `effective_first_value()`, `effective_second_value()`)
-  - Overlapping handle disambiguation when `crossing_enabled` is `false`
-  - Step snapping (`NoSnap`, `SnapAlways`, `SnapOnRelease`)
-  - Live or release-only signal emission (`live`)
-  - Mirrored layout (`mirrored`) and inverted ranges (`from > to`)
-  - Keyboard (`Arrow`, `Home`, `End`) and mouse wheel support
+- Native OS appearance and handle animations on Windows 11 and Linux, with custom QSS fallback
+- API aligned with `QtQuick.Controls.RangeSlider` (`from`, `to`, `firstValue`, `secondValue`, `effectiveFirstValue`, `effectiveSecondValue`)
+- Horizontal and vertical orientations
+- Optional handle crossing (`crossingEnabled`, `handlesCrossed`) and overlapping handle disambiguation when crossing is disabled
+- Step snapping (`NoSnap`, `SnapAlways`, `SnapOnRelease`) and live vs. release-only signals (`live`)
+- Mirrored layout (`mirrored`), inverted ranges (`from > to`), keyboard navigation, and mouse wheel support
 
-## Quick Start
+## Integration
 
-### 1. Integration
-
-Copy the 4 files from `include/` and `src/` into your project, or link via CMake (`add_subdirectory` / `FetchContent`):
+### CMake (`add_subdirectory` / `FetchContent`)
 
 ```cmake
 add_subdirectory(QRangeSlider)
 target_link_libraries(your_target PRIVATE QRangeSlider)
 ```
 
-### 2. Usage
+### Manual
 
-Install `RangeSliderStyle` once on your `QApplication` (or let `RangeSlider` initialize it automatically):
+Copy the four files from `include/` and `src/` directly into your project (`range_slider.hpp`, `range_slider.cpp`, `range_slider_style.hpp`, `range_slider_style.cpp`).
+
+## Usage
 
 ```cpp
 #include <QApplication>
+#include <QDebug>
 #include "range_slider.hpp"
 #include "range_slider_style.hpp"
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
-    app.setStyle(new RangeSliderStyle(app.style()));
+    app.setStyle(new RangeSliderStyle());
 
     auto *slider = new RangeSlider(Qt::Horizontal);
-    slider->set_from(0.0);
-    slider->set_to(100.0);
-    slider->set_values(20.0, 80.0);
-    slider->set_snap_mode(RangeSlider::SnapMode::SnapAlways);
-    slider->set_step_size(5.0);
+    slider->setFrom(0.0);
+    slider->setTo(100.0);
+    slider->setValues(20.0, 80.0);
+    slider->setSnapMode(RangeSlider::SnapMode::SnapAlways);
+    slider->setStepSize(5.0);
 
-    QObject::connect(slider, &RangeSlider::first_moved, [slider]() {
-        qDebug() << "Lower:" << slider->effective_first_value();
+    QObject::connect(slider, &RangeSlider::firstMoved, [slider]() {
+        qDebug() << "Lower:" << slider->effectiveFirstValue();
     });
-    QObject::connect(slider, &RangeSlider::second_moved, [slider]() {
-        qDebug() << "Upper:" << slider->effective_second_value();
+    QObject::connect(slider, &RangeSlider::secondMoved, [slider]() {
+        qDebug() << "Upper:" << slider->effectiveSecondValue();
     });
 
     slider->show();
@@ -65,7 +68,7 @@ int main(int argc, char *argv[]) {
 
 ## QSS Styling
 
-Customize colors and dimensions directly in your `.qss` file:
+Setting any `qproperty-*` color or size switches the widget from native rendering to the custom painter:
 
 ```css
 RangeSlider {
@@ -82,67 +85,66 @@ RangeSlider {
 }
 ```
 
-## Building the Demo
-
-```bash
-cmake -B build -DQRANGESLIDER_BUILD_EXAMPLES=ON
-cmake --build build
-```
-
 ## API Reference
 
 ### Properties
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `from` | `double` | `0.0` | The starting value of the slider range. |
-| `to` | `double` | `1.0` | The ending value of the slider range. |
-| `effectiveFirstValue` | `double` *(read-only)* | `0.0` | Always returns the lower bound (`min`), even when handles are crossed. |
-| `effectiveSecondValue` | `double` *(read-only)* | `1.0` | Always returns the upper bound (`max`), even when handles are crossed. |
-| `crossingEnabled` | `bool` | `false` | Whether the first and second handles are allowed to cross each other. |
-| `handlesCrossed` | `bool` *(read-only)* | `false` | Holds `true` when the handles have crossed past each other. |
-| `orientation` | `Qt::Orientation` | `Qt::Horizontal` | Orientation of the slider (`Qt::Horizontal` or `Qt::Vertical`). |
-| `mirrored` | `bool` | `false` | Reverses the visual direction (`from` on right/top, `to` on left/bottom). |
-| `live` | `bool` | `true` | Emits `firstMoved`/`secondMoved` continuously while dragging (`true`) or only on release (`false`). |
-| `snapMode` | `SnapMode` | `NoSnap` | Snapping behavior (`NoSnap`, `SnapAlways`, `SnapOnRelease`). |
-| `stepSize` | `double` | `0.0` | Step increment used when `snapMode` is active or when using keyboard/wheel. |
-| `touchDragThreshold` | `double` | System default | Drag threshold in pixels before touch/mouse dragging engages. |
+| `from` | `double` | `0.0` | Starting value of the slider range. |
+| `to` | `double` | `1.0` | Ending value of the slider range. |
+| `firstValue` | `double` | `0.0` | Value of the first handle. |
+| `secondValue` | `double` | `1.0` | Value of the second handle. |
+| `effectiveFirstValue` | `double` *(read-only)* | `0.0` | Lower bound (`min`), even when handles are crossed. |
+| `effectiveSecondValue` | `double` *(read-only)* | `1.0` | Upper bound (`max`), even when handles are crossed. |
+| `crossingEnabled` | `bool` | `false` | Allows handles to pass each other. |
+| `handlesCrossed` | `bool` *(read-only)* | `false` | `true` when the handles have crossed past each other. |
+| `orientation` | `Qt::Orientation` | `Qt::Horizontal` | `Qt::Horizontal` or `Qt::Vertical`. |
+| `mirrored` | `bool` | `false` | Reverses visual direction (`from` at right/top). |
+| `live` | `bool` | `true` | Emits `firstMoved`/`secondMoved` while dragging (`true`) or only on release (`false`). |
+| `snapMode` | `SnapMode` | `NoSnap` | `NoSnap`, `SnapAlways`, or `SnapOnRelease`. |
+| `stepSize` | `double` | `0.0` | Step increment for snapping, keyboard, and wheel input. |
+| `touchDragThreshold` | `double` | System default | Drag threshold in pixels. |
 
 ### Methods
 
 | Method | Description |
 | :--- | :--- |
-| `void setValues(double firstValue, double secondValue)` | Sets both handle values simultaneously and clamps them to `[from, to]`. |
-| `void firstIncrease()` / `void firstDecrease()` | Increments or decrements the first handle by `stepSize` (or `0.1` if `stepSize == 0`). |
-| `void secondIncrease()` / `void secondDecrease()` | Increments or decrements the second handle by `stepSize` (or `0.1` if `stepSize == 0`). |
-| `double valueAt(double position) const` | Converts a normalized position `[0.0, 1.0]` into a value within `[from, to]`. |
-| `double positionAt(double value) const` | Converts a value within `[from, to]` into a normalized position `[0.0, 1.0]`. |
+| `void setValues(double firstValue, double secondValue)` | Sets both handle values and clamps them to `[from, to]`. |
+| `void firstIncrease()` / `void firstDecrease()` | Steps the first handle by `stepSize` (or `0.1` if `stepSize == 0`). |
+| `void secondIncrease()` / `void secondDecrease()` | Steps the second handle by `stepSize` (or `0.1` if `stepSize == 0`). |
+| `double valueAt(double position) const` | Maps a normalized position `[0.0, 1.0]` to `[from, to]`. |
+| `double positionAt(double value) const` | Maps a value in `[from, to]` to `[0.0, 1.0]`. |
 
 ### Signals
 
 | Signal | Description |
 | :--- | :--- |
-| `void firstMoved()` | Emitted when the first handle is moved interactively by the user. |
-| `void secondMoved()` | Emitted when the second handle is moved interactively by the user. |
-| `void handlesCrossedChanged(bool crossed)` | Emitted whenever `handlesCrossed` changes state. |
-| `void fromChanged(double from)` / `void toChanged(double to)` | Emitted when the range bounds change. |
+| `void firstMoved()` / `void secondMoved()` | Emitted on interactive user movement. |
+| `void firstValueChanged(double)` / `void secondValueChanged(double)` | Emitted whenever the respective handle value changes. |
+| `void handlesCrossedChanged(bool crossed)` | Emitted when `handlesCrossed` changes state. |
+| `void fromChanged(double)` / `void toChanged(double)` | Emitted when range bounds change. |
 
-### QSS Styling Properties
+### QSS Properties
 
-| QSS Property | Type | Description |
+| Property | Type | Description |
 | :--- | :--- | :--- |
-| `qproperty-trackHeight` | `int` | Thickness of the slider groove in pixels. |
-| `qproperty-trackRadius` | `int` | Corner radius of the slider groove. |
-| `qproperty-remainderColor` | `QColor` | Color of the inactive outer groove segments. |
-| `qproperty-backgroundColorEnabled` | `QColor` | Color of the active span between the two handles. |
-| `qproperty-backgroundColorDisabled` | `QColor` | Color of the active span and handles when disabled. |
-| `qproperty-handleSize` | `int` | Diameter/size of the handles in pixels. |
-| `qproperty-handleRadius` | `int` | Corner radius of the handles. |
-| `qproperty-handleColor` / `qproperty-handleBorderColor` | `QColor` | Default fill and border color of the handles. |
-| `qproperty-handleHoverColor` / `qproperty-handleHoverBorderColor` | `QColor` | Fill and border color when hovering over a handle. |
-| `qproperty-handlePressedColor` / `qproperty-handlePressedBorderColor` | `QColor` | Fill and border color while pressing/dragging a handle. |
+| `qproperty-trackHeight` / `qproperty-trackRadius` | `int` | Track thickness and corner radius in pixels. |
+| `qproperty-remainderColor` | `QColor` | Inactive outer track color. |
+| `qproperty-backgroundColorEnabled` / `Disabled` | `QColor` | Active span color between handles. |
+| `qproperty-handleSize` / `qproperty-handleRadius` | `int` | Handle size and corner radius in pixels. |
+| `qproperty-handleColor` / `qproperty-handleBorderColor` | `QColor` | Default handle fill and border color. |
+| `qproperty-handleHoverColor` / `qproperty-handleHoverBorderColor` | `QColor` | Handle fill and border color on hover. |
+| `qproperty-handlePressedColor` / `qproperty-handlePressedBorderColor` | `QColor` | Handle fill and border color while pressed. |
 
+## Building Examples & Tests
+
+```bash
+cmake -B build -DQRANGESLIDER_BUILD_EXAMPLES=ON -DQRANGESLIDER_BUILD_TESTS=ON
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+[MIT](LICENSE)
