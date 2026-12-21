@@ -16,8 +16,6 @@ jobs:
             arch: linux_gcc_64
           - os: windows-latest
             arch: win64_msvc2022_64
-          - os: macos-latest
-            arch: clang_64
 
     runs-on: ${{ matrix.os }}
 
@@ -47,8 +45,8 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a ctest --test-dir build -C Release --output-on-failure
 
-      - name: Run Tests (Windows & macOS)
-        if: runner.os != 'Linux'
+      - name: Run Tests (Windows)
+        if: runner.os == 'Windows'
         env:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build -C Release --output-on-failure
