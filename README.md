@@ -3,9 +3,9 @@
 A dual-handle range slider widget for **Qt Widgets (Qt 6)** inspired by the QML `RangeSlider` API.  
 It preserves **100% native OS styling and animations** (Windows 11, macOS, Linux) out of the box while also supporting full **QSS property customization**.
 
-<!-- Add a short GIF or screenshot here:
+
 ![QRangeSlider Demo](docs/demo.gif)
--->
+
 
 ## Features
 
