@@ -2,7 +2,7 @@
 
 A dual-handle range slider widget for **Qt 6 (`QtWidgets`)** modeled after the Qt QML `RangeSlider` API.
 
-[![Build & Test](https://github.com)](https://github.com)
+[![Build & Test](https://github.com/Core221/QRangeSlider/actions/workflows/ci.yml/badge.svg)](https://github.com/Core221/QRangeSlider/actions/workflows/ci.yml)
 [![License: MIT](https://shields.io)](LICENSE)
 
 ![QRangeSlider Demo](docs/demo.gif)
