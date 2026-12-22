@@ -4,7 +4,8 @@ A dual-handle range slider widget for **Qt 6 (`QtWidgets`)** modeled after the Q
 
 [![Build & Test](https://github.com/Core221/QRangeSlider/actions/workflows/ci.yml/badge.svg)](https://github.com/Core221/QRangeSlider/actions/workflows/ci.yml)
 
-[![License: MIT](https://shields.io)](https://github.com/Core221/QRangeSlider/blob/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 
 
 
