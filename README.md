@@ -13,6 +13,10 @@ I originally built this widget for [quappo](https://github.com/core221/quappo), 
 
 `QRangeSlider` renders masked native `QSlider` handles on top of a clipped native groove so it blends into the active platform style, while automatically switching to a custom vector renderer when `qproperty-*` colors or dimensions are configured via QSS.
 
+## Demo Program
+
+![QRangeSlider Demo](docs/demo_program.png)
+
 ## Features
 
 - Native OS appearance and handle animations on Windows 11 and Linux, with custom QSS fallback
