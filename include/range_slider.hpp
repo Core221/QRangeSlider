@@ -15,7 +15,8 @@
 
 #include "range_slider_style.hpp"
 
-struct RangeHandle {
+struct RangeHandle
+{
     bool hovered = false;
     bool pressed = false;
     double position = 0.0;
@@ -23,13 +24,19 @@ struct RangeHandle {
     double visualPosition = 0.0;
 };
 
-class RangeSlider : public QWidget {
+class RangeSlider : public QWidget
+{
     Q_OBJECT
-    Q_PROPERTY(Qt::Orientation orientation READ orientation WRITE setOrientation NOTIFY orientationChanged)
+    Q_PROPERTY(
+        Qt::Orientation orientation READ orientation WRITE setOrientation NOTIFY orientationChanged)
     Q_PROPERTY(bool vertical READ vertical STORED false)
     Q_PROPERTY(bool horizontal READ horizontal STORED false)
-    Q_PROPERTY(double touchDragThreshold READ touchDragThreshold WRITE setTouchDragThreshold NOTIFY touchDragThresholdChanged)
-    Q_PROPERTY(bool crossingEnabled READ crossingEnabled WRITE setCrossingEnabled NOTIFY crossingEnabledChanged)
+    Q_PROPERTY(
+        double touchDragThreshold READ touchDragThreshold WRITE setTouchDragThreshold NOTIFY
+            touchDragThresholdChanged)
+    Q_PROPERTY(
+        bool crossingEnabled READ crossingEnabled WRITE setCrossingEnabled NOTIFY
+            crossingEnabledChanged)
     Q_PROPERTY(bool handlesCrossed READ handlesCrossed NOTIFY handlesCrossedChanged)
     Q_PROPERTY(bool mirrored READ mirrored WRITE setMirrored NOTIFY mirroredChanged)
     Q_PROPERTY(double from READ from WRITE setFrom NOTIFY fromChanged)
@@ -44,22 +51,27 @@ class RangeSlider : public QWidget {
 
     Q_PROPERTY(QColor trackColor READ trackColor WRITE setTrackColor)
     Q_PROPERTY(QColor remainderColor READ remainderColor WRITE setRemainderColor)
-    Q_PROPERTY(QColor backgroundColorEnabled READ backgroundColorEnabled WRITE setBackgroundColorEnabled)
-    Q_PROPERTY(QColor backgroundColorDisabled READ backgroundColorDisabled WRITE setBackgroundColorDisabled)
+    Q_PROPERTY(
+        QColor backgroundColorEnabled READ backgroundColorEnabled WRITE setBackgroundColorEnabled)
+    Q_PROPERTY(
+        QColor backgroundColorDisabled READ backgroundColorDisabled WRITE setBackgroundColorDisabled)
 
     Q_PROPERTY(QColor handleColor READ handleColor WRITE setHandleColor)
     Q_PROPERTY(QColor handleBorderColor READ handleBorderColor WRITE setHandleBorderColor)
     Q_PROPERTY(QColor handleHoverColor READ handleHoverColor WRITE setHandleHoverColor)
-    Q_PROPERTY(QColor handleHoverBorderColor READ handleHoverBorderColor WRITE setHandleHoverBorderColor)
+    Q_PROPERTY(
+        QColor handleHoverBorderColor READ handleHoverBorderColor WRITE setHandleHoverBorderColor)
     Q_PROPERTY(QColor handlePressedColor READ handlePressedColor WRITE setHandlePressedColor)
-    Q_PROPERTY(QColor handlePressedBorderColor READ handlePressedBorderColor WRITE setHandlePressedBorderColor)
+    Q_PROPERTY(
+        QColor handlePressedBorderColor READ handlePressedBorderColor WRITE
+            setHandlePressedBorderColor)
 
     Q_PROPERTY(int trackHeight READ trackHeight WRITE setTrackHeight)
     Q_PROPERTY(int trackRadius READ trackRadius WRITE setTrackRadius)
     Q_PROPERTY(int handleSize READ handleSize WRITE setHandleSize)
     Q_PROPERTY(int handleRadius READ handleRadius WRITE setHandleRadius)
 
-  protected:
+protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
@@ -71,7 +83,7 @@ class RangeSlider : public QWidget {
     void keyPressEvent(QKeyEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
 
-  public:
+public:
     enum class SnapMode { NoSnap, SnapAlways, SnapOnRelease };
     Q_ENUM(SnapMode)
 
@@ -125,7 +137,7 @@ class RangeSlider : public QWidget {
     void secondDecrease();
     void secondIncrease();
 
-    void setValues(double firstValue, double secondValue);
+    void setValues(double firstValue, double secondValue, bool emitSignals = true);
     double valueAt(double position) const;
     double positionAt(double value) const;
 
@@ -174,26 +186,26 @@ class RangeSlider : public QWidget {
     int handleRadius() const;
     void setHandleRadius(int r);
 
-  private:
+private:
     RangeHandle first_;
     RangeHandle second_;
-    Qt::Orientation orientation_;
+    Qt::Orientation orientation_ = Qt::Horizontal;
 
     HandleOnlySliderStyle *handleStyle_ = nullptr;
     QSlider *firstSlider_ = nullptr;
     QSlider *secondSlider_ = nullptr;
 
-    bool crossingEnabled_;
-    bool handlesCrossed_;
-    bool mirrored_;
+    bool crossingEnabled_ = false;
+    bool handlesCrossed_ = false;
+    bool mirrored_ = false;
 
-    double from_;
-    double to_;
+    double from_ = 0.0;
+    double to_ = 1.0;
 
-    bool live_;
-    SnapMode snapMode_;
-    double stepSize_;
-    double touchDragThreshold_;
+    bool live_ = true;
+    SnapMode snapMode_ = SnapMode::NoSnap;
+    double stepSize_ = 0.0;
+    double touchDragThreshold_ = 0.0;
 
     QColor trackColor_;
     QColor remainderColor_;
@@ -206,21 +218,28 @@ class RangeSlider : public QWidget {
     QColor handlePressedColor_;
     QColor handlePressedBorderColor_;
 
-    int trackHeight_;
-    int trackRadius_;
-    int handleSize_;
-    int handleRadius_;
+    int trackHeight_ = -1;
+    int trackRadius_ = -1;
+    int handleSize_ = -1;
+    int handleRadius_ = -1;
 
-    bool firstHandleActive_;
-    bool overlappingPress_;
+    bool firstHandleActive_ = true;
 
     void setHandlesCrossed(bool crossed);
     bool hasCustomQss() const;
+    void syncSingleNativeSlider(QSlider *slider, const RangeHandle &handle);
     void syncNativeSliders();
+    QSize calculateSizeHint(int defaultLength) const;
     void updateNativeHover(QSlider *slider, bool hovered, const QRect &handleRect);
     void updateNativePress(QSlider *slider, bool pressed, const QRect &handleRect);
 
-  signals:
+    double valueFromPoint(
+        const QPoint &pos, const QStyleOptionRangeSlider &opt, const QRect &handleRect) const;
+    double applySnap(double value) const;
+    double resolveGrooveTarget(double currentVal, double clickedVal, bool jumpDirectly) const;
+    void setHandlePressed(bool isFirst, bool pressed, const QRect &handleRect);
+
+signals:
     void firstMoved();
     void secondMoved();
 
