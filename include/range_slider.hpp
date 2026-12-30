@@ -263,6 +263,7 @@ private:
     bool crossingEnabled_ = false;
     bool handlesCrossed_ = false;
     bool mirrored_ = false;
+    bool blockDragMove_ = false;
 
     double from_ = 0.0;
     double to_ = 1.0;

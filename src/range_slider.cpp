@@ -847,6 +847,7 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
 
     first_.pressed = false;
     second_.pressed = false;
+    blockDragMove_ = false;
 
     const bool overlapped = !crossingEnabled_ && qFuzzyIsNull(first_.value - second_.value);
 
@@ -882,37 +883,31 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
 
         const int absButtons = style()->styleHint(QStyle::SH_Slider_AbsoluteSetButtons, &opt, this);
         const bool jumpDirectly = (absButtons & event->button()) != 0;
+
+        blockDragMove_ = !jumpDirectly;
+        touchDragStarted_ = true;
+
         if (moveFirst) {
             const double targetVal = resolveGrooveTarget(first_.value, clickedVal, jumpDirectly);
-            if (jumpDirectly) {
-                setHandlePressed(true, true, r1);
-                if (live_) {
-                    setValues(targetVal, second_.value);
-                    emit firstMoved();
-                } else {
-                    setVisualDragValue(true, targetVal);
-                }
-            } else {
-                firstHandleActive_ = true;
+            setHandlePressed(true, true, r1);
+            if (live_) {
                 setValues(targetVal, second_.value);
                 emit firstMoved();
+            } else {
+                setVisualDragValue(true, targetVal);
             }
         } else {
             const double targetVal = resolveGrooveTarget(second_.value, clickedVal, jumpDirectly);
-            if (jumpDirectly) {
-                setHandlePressed(false, true, r2);
-                if (live_) {
-                    setValues(first_.value, targetVal);
-                    emit secondMoved();
-                } else {
-                    setVisualDragValue(false, targetVal);
-                }
-            } else {
-                firstHandleActive_ = false;
+            setHandlePressed(false, true, r2);
+            if (live_) {
                 setValues(first_.value, targetVal);
                 emit secondMoved();
+            } else {
+                setVisualDragValue(false, targetVal);
             }
         }
+        syncNativeSliders();
+        update();
     }
 }
 
@@ -924,6 +919,10 @@ void RangeSlider::mouseMoveEvent(QMouseEvent *event)
 
     if (!first_.pressed && !second_.pressed) {
         updateHoverState(pos, opt);
+        return;
+    }
+
+    if (blockDragMove_) {
         return;
     }
 
@@ -971,6 +970,7 @@ void RangeSlider::mouseMoveEvent(QMouseEvent *event)
         }
     }
 }
+
 void RangeSlider::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton) {
@@ -1017,6 +1017,7 @@ void RangeSlider::mouseReleaseEvent(QMouseEvent *event)
 
     first_.pressed = false;
     second_.pressed = false;
+    blockDragMove_ = false;
 
     updateHoverState(event->position().toPoint(), opt);
     syncNativeSliders();

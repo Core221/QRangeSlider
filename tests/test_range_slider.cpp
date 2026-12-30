@@ -668,6 +668,35 @@ private slots:
         QCOMPARE(slider.firstValue(), 3.0);
         QCOMPARE(slider.secondValue(), 7.0);
     }
+    void testGrooveClickWithLiveFalse()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        slider.resize(220, 30);
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        slider.setLive(false);
+        slider.setValues(1.0, 9.0);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+
+        QSignalSpy spySecondMoved(&slider, &RangeSlider::secondMoved);
+        QSignalSpy spySecondChanged(&slider, &RangeSlider::secondValueChanged);
+
+        // Click on the right side of the groove (~75%): while pressed, value & signals must stay deferred
+        const QPoint rightGroove(static_cast<int>(slider.width() * 0.75), slider.height() / 2);
+        QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, rightGroove);
+
+        QCOMPARE(slider.secondValue(), 9.0);
+        QCOMPARE(spySecondMoved.count(), 0);
+        QCOMPARE(spySecondChanged.count(), 0);
+
+        // Upon release, the new value is committed and signals are emitted once
+        QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, rightGroove);
+
+        QVERIFY(slider.secondValue() < 8.5);
+        QCOMPARE(spySecondMoved.count(), 1);
+        QCOMPARE(spySecondChanged.count(), 1);
+    }
 };
 
 QTEST_MAIN(TestRangeSlider)
