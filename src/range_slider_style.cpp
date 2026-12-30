@@ -102,7 +102,20 @@ QSize RangeSliderStyle::sizeFromContents(
     const int grooveThick = (opt->grooveThickness > 0) ? opt->grooveThickness : 0;
 
     // Reserve space on the cross-axis for the tallest/widest element plus 2 px margin per side.
-    const int requiredCross = std::max({nativeThickness, grooveThick, handleTotal}) + 4;
+    int tickSides = 0;
+    if (opt->tickPosition == QSlider::TicksAbove || opt->tickPosition == QSlider::TicksBothSides) {
+        ++tickSides;
+    }
+    if (opt->tickPosition == QSlider::TicksBelow || opt->tickPosition == QSlider::TicksBothSides) {
+        ++tickSides;
+    }
+    int tickSpace = 0;
+    if (tickSides > 0) {
+        tickSpace = tickSides
+                    * (effectiveTickLength(opt, widget) + effectiveTickOffset(opt, widget));
+    }
+
+    const int requiredCross = std::max({nativeThickness, grooveThick, handleTotal}) + tickSpace + 4;
 
     // Reserve space on the main-axis for the requested length or two side-by-side handles.
     const bool isHorizontal = (opt->orientation == Qt::Horizontal);
@@ -255,25 +268,35 @@ QRect RangeSliderStyle::handleRect(
                                                           opt->referenceSlider)
                                                     : opt->rect;
 
+    const bool hasTopLeftTicks
+        = (opt->tickPosition == QSlider::TicksAbove || opt->tickPosition == QSlider::TicksBothSides);
+    const int topTickSpace = hasTopLeftTicks ? (effectiveTickLength(opt, widget)
+                                                + effectiveTickOffset(opt, widget))
+                                             : 0;
+
     if (!opt->hasCustomHandle()) {
+        if (topTickSpace > 0) {
+            return isHorizontal ? nativeHandle.translated(0, topTickSpace)
+                                : nativeHandle.translated(topTickSpace, 0);
+        }
         return nativeHandle;
     }
 
     const int totalHandle = effectiveHandleSize(opt, widget);
     const double half = totalHandle / 2.0;
 
-    // 1. Cross-axis: keep OS center, shifting inward only if radius exceeds distance to edge 0
+    // 1. Cross-axis: keep OS center, shifting inward only if top ticks or radius exceed edge 0
     const QPointF osCenter = QRectF(nativeHandle).center();
     double cx = osCenter.x();
     double cy = osCenter.y();
 
     if (isHorizontal) {
-        const double minCy = opt->rect.top() + half;
+        const double minCy = opt->rect.top() + topTickSpace + half;
         if (cy < minCy) {
             cy = minCy;
         }
     } else {
-        const double minCx = opt->rect.left() + half;
+        const double minCx = opt->rect.left() + topTickSpace + half;
         if (cx < minCx) {
             cx = minCx;
         }
@@ -355,6 +378,11 @@ void RangeSliderStyle::drawComplexControl(
         return;
     }
 
+    if ((opt->subControls & QStyleOptionRangeSlider::SC_Tickmarks)
+        && opt->tickPosition != QSlider::NoTicks) {
+        drawTickmarks(opt, painter, widget);
+    }
+
     // Render the groove independently using either custom QSS metrics or native OS slices.
     if (opt->hasCustomGroove()) {
         drawCustomGroove(opt, painter, widget);
@@ -366,6 +394,100 @@ void RangeSliderStyle::drawComplexControl(
     if (opt->hasCustomHandle()) {
         drawCustomHandles(opt, painter, widget);
     }
+}
+
+/**
+ * @brief Draws tickmarks along the active handle travel span on one or both sides of the slider.
+ *
+ * Iterates from `opt->from` to `opt->to` in steps of `tickInterval` (falling back to
+ * `stepSize` or 10 subdivisions), maps each value to the exact handle center travel range,
+ * and paints 1 px tick lines using either the QSS `tickColor` or the widget's palette.
+ *
+ * @param opt     Style option containing tick position, interval, range, and QSS overrides.
+ * @param painter Target QPainter in widget coordinates.
+ * @param widget  Optional pointer to the target widget for metric lookups.
+ */
+void RangeSliderStyle::drawTickmarks(
+    const QStyleOptionRangeSlider *opt, QPainter *painter, const QWidget *widget) const
+{
+    if (opt->tickPosition == QSlider::NoTicks) {
+        return;
+    }
+
+    const double span = opt->to - opt->from;
+    if (qFuzzyIsNull(span)) {
+        return;
+    }
+
+    // Resolve step interval: tickInterval -> stepSize -> 1/10th of range
+    double step = opt->tickInterval;
+    if (step <= 0.0) {
+        step = (opt->stepSize > 0.0) ? opt->stepSize : (std::abs(span) / 10.0);
+    }
+    if (span < 0.0 && step > 0.0) {
+        step = -step;
+    }
+
+    // Guard against excessive tick density (> 500 ticks)
+    const int tickCount = static_cast<int>(std::floor(span / step + 1e-9)) + 1;
+    if (tickCount <= 1 || tickCount > 500) {
+        return;
+    }
+
+    const QRect rStart = handleRect(opt, widget, 0.0);
+    const QRect rEnd = handleRect(opt, widget, 1.0);
+    const QRect groove = grooveRect(opt, widget);
+
+    const int tickLen = effectiveTickLength(opt, widget);
+    const int tickOff = effectiveTickOffset(opt, widget);
+    const bool drawAboveLeft
+        = (opt->tickPosition == QSlider::TicksAbove || opt->tickPosition == QSlider::TicksBothSides);
+    const bool drawBelowRight
+        = (opt->tickPosition == QSlider::TicksBelow || opt->tickPosition == QSlider::TicksBothSides);
+
+    QColor color = opt->tickColor.isValid() ? opt->tickColor
+                                            : opt->palette.color(QPalette::WindowText);
+    if (!(opt->state & State_Enabled)) {
+        color = opt->palette.color(QPalette::Disabled, QPalette::WindowText);
+    }
+
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, false);
+    painter->setPen(QPen(color, 1));
+
+    const bool isHorizontal = (opt->orientation == Qt::Horizontal);
+    const double startCenter = isHorizontal ? QRectF(rStart).center().x()
+                                            : QRectF(rStart).center().y();
+    const double endCenter = isHorizontal ? QRectF(rEnd).center().x() : QRectF(rEnd).center().y();
+
+    for (int i = 0; i < tickCount; ++i) {
+        const double val = (i == tickCount - 1) ? opt->to : (opt->from + i * step);
+        const double logicalPos = std::clamp((val - opt->from) / span, 0.0, 1.0);
+        const double visualPos = opt->mirrored ? (1.0 - logicalPos) : logicalPos;
+        const int coord = qRound(startCenter + visualPos * (endCenter - startCenter));
+
+        if (isHorizontal) {
+            if (drawAboveLeft) {
+                const int yBottom = std::min(groove.top(), rStart.top()) - tickOff;
+                painter->drawLine(coord, yBottom - tickLen + 1, coord, yBottom);
+            }
+            if (drawBelowRight) {
+                const int yTop = std::max(groove.bottom(), rStart.bottom()) + 1 + tickOff;
+                painter->drawLine(coord, yTop, coord, yTop + tickLen - 1);
+            }
+        } else {
+            if (drawAboveLeft) {
+                const int xRight = std::min(groove.left(), rStart.left()) - tickOff;
+                painter->drawLine(xRight - tickLen + 1, coord, xRight, coord);
+            }
+            if (drawBelowRight) {
+                const int xLeft = std::max(groove.right(), rStart.right()) + 1 + tickOff;
+                painter->drawLine(xLeft, coord, xLeft + tickLen - 1, coord);
+            }
+        }
+    }
+
+    painter->restore();
 }
 
 /**
@@ -704,6 +826,25 @@ void RangeSliderStyle::drawCustomHandle(
     painter->setPen(borderW > 0.0 ? QPen(border, borderW) : QPen(Qt::NoPen));
     painter->setBrush(fill);
     painter->drawRoundedRect(body, handleRadius, handleRadius);
+}
+
+int RangeSliderStyle::effectiveTickLength(
+    const QStyleOptionRangeSlider *opt, const QWidget *widget) const
+{
+    if (opt->tickLength > 0) {
+        return opt->tickLength;
+    }
+    const int offset = pixelMetric(PM_SliderTickmarkOffset, opt, widget);
+    return std::max(4, offset - 1);
+}
+
+int RangeSliderStyle::effectiveTickOffset(
+    const QStyleOptionRangeSlider *opt, const QWidget *widget) const
+{
+    if (opt->tickOffset >= 0) {
+        return opt->tickOffset;
+    }
+    return pixelMetric(PM_SliderTickmarkOffset, opt, widget);
 }
 
 /**

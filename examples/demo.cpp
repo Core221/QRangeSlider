@@ -99,6 +99,23 @@ int main(int argc, char *argv[])
         }
     )";
 
+    const QString tickCustomQss = R"(
+        RangeSlider {
+            qproperty-grooveThickness: 6;
+            qproperty-grooveRadius: 3;
+            qproperty-addPageColor: #3a3f4b;
+            qproperty-subPageColor: #0ea5e9;
+            qproperty-handleSize: 16;
+            qproperty-handleBorderWidth: 2;
+            qproperty-handleRadius: 9;
+            qproperty-handleColor: #ffffff;
+            qproperty-handleBorderColor: #0ea5e9;
+            qproperty-tickColor: #0ea5e9;
+            qproperty-tickLength: 6;
+            qproperty-tickOffset: 3;
+        }
+    )";
+
     const QString globalMinimalAccent = R"(
         RangeSlider {
             qproperty-subPageColor: #8b5cf6;
@@ -273,6 +290,29 @@ int main(int argc, char *argv[])
     hStyled->setStyleSheet(customQss);
     bindHorizontalCard(leftCol, "H11. QSS: Full Custom Theme", hStyled);
 
+    // H12. Native TicksBelow (interval 0.1)
+    auto *hTicksBelow = new RangeSlider(Qt::Horizontal);
+    hTicksBelow->setTickPosition(QSlider::TicksBelow);
+    hTicksBelow->setTickInterval(0.1);
+    hTicksBelow->setValues(0.2, 0.8);
+    bindHorizontalCard(leftCol, "H12. Native TicksBelow (0.1)", hTicksBelow);
+
+    // H13. Native TicksBothSides + SnapAlways
+    auto *hTicksBoth = new RangeSlider(Qt::Horizontal);
+    hTicksBoth->setTickPosition(QSlider::TicksBothSides);
+    hTicksBoth->setStepSize(0.1);
+    hTicksBoth->setSnapMode(RangeSlider::SnapMode::SnapAlways);
+    hTicksBoth->setValues(0.3, 0.7);
+    bindHorizontalCard(leftCol, "H13. TicksBothSides + Snap (0.1)", hTicksBoth);
+
+    // H14. Custom QSS Theme + TicksBothSides
+    auto *hTicksQss = new RangeSlider(Qt::Horizontal);
+    hTicksQss->setTickPosition(QSlider::TicksBothSides);
+    hTicksQss->setTickInterval(0.1);
+    hTicksQss->setValues(0.2, 0.8);
+    hTicksQss->setStyleSheet(tickCustomQss);
+    bindHorizontalCard(leftCol, "H14. QSS Custom TicksBothSides", hTicksQss);
+
     leftCol->addStretch();
     scrollArea->setWidget(leftContainer);
     mainLayout->addWidget(scrollArea, 3);
@@ -388,6 +428,19 @@ int main(int argc, char *argv[])
     vStyled->setValues(0.3, 0.7);
     vStyled->setStyleSheet(customQss);
     addVertRange("V9 QSS", vStyled);
+
+    auto *vTicksRight = new RangeSlider(Qt::Vertical);
+    vTicksRight->setTickPosition(QSlider::TicksRight);
+    vTicksRight->setTickInterval(0.1);
+    vTicksRight->setValues(0.2, 0.8);
+    addVertRange("V10 TckR", vTicksRight);
+
+    auto *vTicksBothQss = new RangeSlider(Qt::Vertical);
+    vTicksBothQss->setTickPosition(QSlider::TicksBothSides);
+    vTicksBothQss->setTickInterval(0.1);
+    vTicksBothQss->setValues(0.3, 0.7);
+    vTicksBothQss->setStyleSheet(tickCustomQss);
+    addVertRange("V11 TckB", vTicksBothQss);
 
     rightCol->addWidget(vertCard, 1);
     mainLayout->addLayout(rightCol, 2);

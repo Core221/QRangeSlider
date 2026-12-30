@@ -82,6 +82,16 @@ class RangeSlider : public QWidget
     Q_PROPERTY(int handleRadius READ handleRadius WRITE setHandleRadius)
     Q_PROPERTY(int handleBorderWidth READ handleBorderWidth WRITE setHandleBorderWidth)
 
+    Q_PROPERTY(
+        QSlider::TickPosition tickPosition READ tickPosition WRITE setTickPosition NOTIFY
+            tickPositionChanged)
+    Q_PROPERTY(double tickInterval READ tickInterval WRITE setTickInterval NOTIFY tickIntervalChanged)
+
+    // Tickmark QSS Properties
+    Q_PROPERTY(QColor tickColor READ tickColor WRITE setTickColor)
+    Q_PROPERTY(int tickLength READ tickLength WRITE setTickLength)
+    Q_PROPERTY(int tickOffset READ tickOffset WRITE setTickOffset)
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
@@ -217,6 +227,22 @@ public:
 
     void resetStyleProperties();
 
+    QSlider::TickPosition tickPosition() const;
+    void setTickPosition(QSlider::TickPosition position);
+
+    double tickInterval() const;
+    void setTickInterval(double interval);
+
+    // Tickmark QSS Accessors
+    QColor tickColor() const;
+    void setTickColor(const QColor &c);
+
+    int tickLength() const;
+    void setTickLength(int length);
+
+    int tickOffset() const;
+    void setTickOffset(int offset);
+
 private:
     static constexpr int kNativeSliderResolution = 10000;
 
@@ -227,6 +253,12 @@ private:
     HandleOnlySliderStyle *handleStyle_ = nullptr;
     QSlider *firstSlider_ = nullptr;
     QSlider *secondSlider_ = nullptr;
+
+    QSlider::TickPosition tickPosition_ = QSlider::NoTicks;
+    double tickInterval_ = 0.0;
+    QColor tickColor_;
+    int tickLength_ = -1;
+    int tickOffset_ = -1;
 
     bool crossingEnabled_ = false;
     bool handlesCrossed_ = false;
@@ -301,4 +333,7 @@ signals:
     void orientationChanged(Qt::Orientation orientation);
     void snapModeChanged(SnapMode mode);
     void stepSizeChanged(double stepSize);
+
+    void tickPositionChanged(QSlider::TickPosition position);
+    void tickIntervalChanged(double interval);
 };

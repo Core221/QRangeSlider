@@ -437,6 +437,155 @@ private slots:
         QCOMPARE(slider.firstValue(), 2.0);
         QCOMPARE(slider.secondValue(), 7.0);
     }
+    void testTickmarksPropertiesAndLayoutSize()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        QCOMPARE(slider.tickPosition(), QSlider::NoTicks);
+        QCOMPARE(slider.tickInterval(), 0.0);
+
+        const int baseHeight = slider.sizeHint().height();
+
+        QSignalSpy spyPos(&slider, &RangeSlider::tickPositionChanged);
+        QSignalSpy spyInt(&slider, &RangeSlider::tickIntervalChanged);
+
+        // TicksBelow must expand the cross-axis sizeHint to accommodate bottom ticks
+        slider.setTickPosition(QSlider::TicksBelow);
+        QCOMPARE(spyPos.count(), 1);
+        const int belowHeight = slider.sizeHint().height();
+        QVERIFY(belowHeight > baseHeight);
+
+        // TicksBothSides must reserve space on both sides of the track
+        slider.setTickPosition(QSlider::TicksBothSides);
+        QCOMPARE(spyPos.count(), 2);
+        const int bothHeight = slider.sizeHint().height();
+        QVERIFY(bothHeight > belowHeight);
+
+        // Negative tick intervals must be rejected without emitting change signals
+        slider.setTickInterval(-5.0);
+        QCOMPARE(slider.tickInterval(), 0.0);
+        QCOMPARE(spyInt.count(), 0);
+
+        slider.setTickInterval(0.25);
+        QCOMPARE(slider.tickInterval(), 0.25);
+        QCOMPARE(spyInt.count(), 1);
+    }
+
+    void testTickmarksHandleOffsetAndPainting()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        slider.resize(240, 48);
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        slider.setTickInterval(5.0);
+        slider.setValues(2.0, 8.0);
+
+        const auto *refSlider = slider.findChild<QSlider *>();
+        QVERIFY(refSlider != nullptr);
+
+        auto queryFirstHandleRect = [&]() {
+            QStyleOptionRangeSlider opt;
+            opt.initFrom(&slider);
+            opt.orientation = Qt::Horizontal;
+            opt.firstVisualPosition = 0.0;
+            opt.secondVisualPosition = 1.0;
+            opt.tickPosition = slider.tickPosition();
+            opt.tickInterval = slider.tickInterval();
+            opt.referenceSlider = refSlider;
+            return slider.style()->subControlRect(
+                RangeSliderStyle::CC_RangeSlider,
+                &opt,
+                QStyleOptionRangeSlider::SC_FirstHandle,
+                &slider);
+        };
+
+        const int topWithoutTicks = queryFirstHandleRect().top();
+
+        // TicksAbove must shift the handle downward to leave clearance for top tickmarks
+        slider.setTickPosition(QSlider::TicksAbove);
+        const QRect handleWithTicksAbove = queryFirstHandleRect();
+        QVERIFY(handleWithTicksAbove.top() > topWithoutTicks);
+
+        // Draw tickmarks directly into an offscreen image using identical option metrics
+        const QColor markerColor("#ff00ff");
+        QImage canvas(slider.size(), QImage::Format_ARGB32_Premultiplied);
+        canvas.fill(Qt::transparent);
+        {
+            QPainter p(&canvas);
+            QStyleOptionRangeSlider opt;
+            opt.initFrom(&slider);
+            opt.orientation = Qt::Horizontal;
+            opt.subControls = QStyleOptionRangeSlider::SC_Tickmarks;
+            opt.from = 0.0;
+            opt.to = 10.0;
+            opt.tickPosition = QSlider::TicksAbove;
+            opt.tickInterval = 5.0;
+            opt.tickColor = markerColor;
+            opt.referenceSlider = refSlider;
+            slider.style()->drawComplexControl(RangeSliderStyle::CC_RangeSlider, &opt, &p, &slider);
+        }
+
+        const int firstTickX = qRound(QRectF(handleWithTicksAbove).center().x());
+        bool foundTickPixel = false;
+        for (int y = 0; y < handleWithTicksAbove.top(); ++y) {
+            if (canvas.pixelColor(firstTickX, y) == markerColor) {
+                foundTickPixel = true;
+                break;
+            }
+        }
+        QVERIFY(foundTickPixel);
+
+        // Density guard (> 500 ticks) must skip drawing any tick pixels
+        canvas.fill(Qt::transparent);
+        {
+            QPainter p(&canvas);
+            QStyleOptionRangeSlider opt;
+            opt.initFrom(&slider);
+            opt.orientation = Qt::Horizontal;
+            opt.subControls = QStyleOptionRangeSlider::SC_Tickmarks;
+            opt.from = 0.0;
+            opt.to = 10.0;
+            opt.tickPosition = QSlider::TicksAbove;
+            opt.tickInterval = 0.0001;
+            opt.tickColor = markerColor;
+            opt.referenceSlider = refSlider;
+            slider.style()->drawComplexControl(RangeSliderStyle::CC_RangeSlider, &opt, &p, &slider);
+        }
+
+        bool foundGuardedPixel = false;
+        for (int y = 0; y < handleWithTicksAbove.top(); ++y) {
+            if (canvas.pixelColor(firstTickX, y) == markerColor) {
+                foundGuardedPixel = true;
+                break;
+            }
+        }
+        QVERIFY(!foundGuardedPixel);
+    }
+
+    void testTickmarksQssPolishAndUnpolish()
+    {
+        RangeSlider slider;
+        slider.setTickPosition(QSlider::TicksBelow);
+        slider.setStyleSheet(R"(
+            RangeSlider {
+                qproperty-tickColor: #ff6b35;
+                qproperty-tickLength: 9;
+                qproperty-tickOffset: 4;
+            }
+        )");
+        slider.ensurePolished();
+
+        QCOMPARE(slider.tickColor(), QColor("#ff6b35"));
+        QCOMPARE(slider.tickLength(), 9);
+        QCOMPARE(slider.tickOffset(), 4);
+
+        // Clearing the stylesheet must reset all custom tick properties to their defaults
+        slider.setStyleSheet(QString());
+        slider.ensurePolished();
+
+        QVERIFY(!slider.tickColor().isValid());
+        QCOMPARE(slider.tickLength(), -1);
+        QCOMPARE(slider.tickOffset(), -1);
+    }
 };
 
 QTEST_MAIN(TestRangeSlider)

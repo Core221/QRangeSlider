@@ -27,11 +27,25 @@ public:
     static constexpr QStyle::SubControl SC_FirstHandle = static_cast<QStyle::SubControl>(0x00000004);
     static constexpr QStyle::SubControl SC_SecondHandle = static_cast<QStyle::SubControl>(
         0x00000008);
+    static constexpr QStyle::SubControl SC_Tickmarks = static_cast<QStyle::SubControl>(0x00000010);
     static constexpr QStyle::SubControl SC_All = QStyle::SC_All;
 
     Qt::Orientation orientation = Qt::Horizontal;
     double firstVisualPosition = 0.0;
     double secondVisualPosition = 1.0;
+
+    // Range & Tickmark parameters
+    double from = 0.0;
+    double to = 1.0;
+    double stepSize = 0.0;
+    bool mirrored = false;
+    QSlider::TickPosition tickPosition = QSlider::NoTicks;
+    double tickInterval = 0.0;
+
+    // Tickmark QSS overrides
+    QColor tickColor;
+    int tickLength = -1;
+    int tickOffset = -1;
 
     bool firstHandleActive = true;
     bool firstHovered = false;
@@ -171,6 +185,11 @@ private:
         const QRect &rect,
         bool hovered,
         bool pressed) const;
+
+    int effectiveTickOffset(const QStyleOptionRangeSlider *opt, const QWidget *widget) const;
+    int effectiveTickLength(const QStyleOptionRangeSlider *opt, const QWidget *widget) const;
+    void drawTickmarks(
+        const QStyleOptionRangeSlider *opt, QPainter *painter, const QWidget *widget) const;
 };
 
 /**

@@ -68,8 +68,9 @@ bool RangeSlider::hasCustomHandleQss() const
 /**
  * @brief Synchronizes an internal helper QSlider with a logical RangeHandle state.
  *
- * Updates orientation, geometry, enabled state, normalized slider position, and pressed state,
- * then applies a widget mask around the native handle bounds so only the handle area is exposed.
+ * Keeps the helper slider at `QSlider::NoTicks` so the platform style never paints
+ * unmasked tick backgrounds, offsets its geometry when top/left tickmarks are active,
+ * and masks the widget down to the native handle bounds.
  *
  * @param slider Target internal helper QSlider (`firstSlider_` or `secondSlider_`).
  * @param handle Logical handle state to mirror.
@@ -77,8 +78,27 @@ bool RangeSlider::hasCustomHandleQss() const
 void RangeSlider::syncSingleNativeSlider(QSlider *slider, const RangeHandle &handle)
 {
     slider->setOrientation(orientation_);
-    slider->setGeometry(rect());
     slider->setEnabled(isEnabled());
+    slider->setTickPosition(QSlider::NoTicks);
+
+    // Offset helper geometry when top/left tickmarks reserve space above or left of the track.
+    const bool hasTopLeftTicks
+        = (tickPosition_ == QSlider::TicksAbove || tickPosition_ == QSlider::TicksBothSides);
+    int topPad = 0;
+    int leftPad = 0;
+    if (hasTopLeftTicks) {
+        const int offset
+            = (tickOffset_ >= 0)
+                  ? tickOffset_
+                  : style()->pixelMetric(QStyle::PM_SliderTickmarkOffset, nullptr, this);
+        const int length = (tickLength_ > 0) ? tickLength_ : std::max(4, offset - 1);
+        if (orientation_ == Qt::Horizontal) {
+            topPad = offset + length;
+        } else {
+            leftPad = offset + length;
+        }
+    }
+    slider->setGeometry(rect().adjusted(leftPad, topPad, 0, 0));
 
     {
         QSignalBlocker blocker(slider);
@@ -120,6 +140,7 @@ void RangeSlider::syncNativeSliders()
     // Always keep firstSlider_ geometry in sync so it serves as an exact native reference.
     firstSlider_->setOrientation(orientation_);
     firstSlider_->setGeometry(rect());
+    firstSlider_->setTickPosition(QSlider::NoTicks);
 
     if (hasCustomHandleQss()) {
         firstSlider_->hide();
@@ -226,6 +247,16 @@ void RangeSlider::initRangeStyleOption(QStyleOptionRangeSlider *opt) const
     opt->handleRadius = handleRadius_;
     opt->handleBorderWidth = handleBorderWidth_;
     opt->referenceSlider = firstSlider_;
+
+    opt->from = from_;
+    opt->to = to_;
+    opt->stepSize = stepSize_;
+    opt->mirrored = mirrored_;
+    opt->tickPosition = tickPosition_;
+    opt->tickInterval = tickInterval_;
+    opt->tickColor = tickColor_;
+    opt->tickLength = tickLength_;
+    opt->tickOffset = tickOffset_;
 }
 // ============================================================================
 // Range, Orientation, Snap & Behavior Properties
@@ -1222,6 +1253,67 @@ void RangeSlider::setHandleBorderWidth(int width)
     setStyleProperty(handleBorderWidth_, width, true);
 }
 
+QSlider::TickPosition RangeSlider::tickPosition() const
+{
+    return tickPosition_;
+}
+
+void RangeSlider::setTickPosition(QSlider::TickPosition position)
+{
+    if (tickPosition_ == position) {
+        return;
+    }
+
+    tickPosition_ = position;
+    syncNativeSliders();
+    updateGeometry();
+    update();
+    emit tickPositionChanged(position);
+}
+
+double RangeSlider::tickInterval() const
+{
+    return tickInterval_;
+}
+
+void RangeSlider::setTickInterval(double interval)
+{
+    if (interval < 0.0 || qFuzzyIsNull(tickInterval_ - interval)) {
+        return;
+    }
+
+    tickInterval_ = interval;
+    update();
+    emit tickIntervalChanged(interval);
+}
+
+QColor RangeSlider::tickColor() const
+{
+    return tickColor_;
+}
+void RangeSlider::setTickColor(const QColor &c)
+{
+    setStyleProperty(tickColor_, c);
+}
+
+int RangeSlider::tickLength() const
+{
+    return tickLength_;
+}
+void RangeSlider::setTickLength(int length)
+{
+    setStyleProperty(tickLength_, length, true);
+}
+
+int RangeSlider::tickOffset() const
+{
+    return tickOffset_;
+}
+void RangeSlider::setTickOffset(int offset)
+{
+    setStyleProperty(tickOffset_, offset, true);
+}
+
 /**
  * @brief Resets all custom QSS style properties back to their unset defaults.
  *
@@ -1248,6 +1340,10 @@ void RangeSlider::resetStyleProperties()
     handleSize_ = -1;
     handleRadius_ = -1;
     handleBorderWidth_ = -1;
+
+    tickColor_ = QColor();
+    tickLength_ = -1;
+    tickOffset_ = -1;
 
     syncNativeSliders();
     updateGeometry();
