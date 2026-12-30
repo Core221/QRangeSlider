@@ -302,6 +302,7 @@ private:
         const QPoint &pos, const QStyleOptionRangeSlider &opt, const QRect &handleRect) const;
     double applySnap(double value) const;
     double resolveGrooveTarget(double currentVal, double clickedVal, bool jumpDirectly) const;
+    void setVisualDragValue(bool isFirst, double dragVal);
     void setHandlePressed(bool isFirst, bool pressed, const QRect &handleRect);
     void updateHoverState(const QPoint &pos, const QStyleOptionRangeSlider &opt);
 

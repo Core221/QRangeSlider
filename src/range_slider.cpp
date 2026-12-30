@@ -361,6 +361,9 @@ double RangeSlider::from() const
 
 void RangeSlider::setFrom(double value)
 {
+    if (!std::isfinite(value)) {
+        return;
+    }
     if (qFuzzyIsNull(from_ - value)) {
         return;
     }
@@ -377,6 +380,9 @@ double RangeSlider::to() const
 
 void RangeSlider::setTo(double value)
 {
+    if (!std::isfinite(value)) {
+        return;
+    }
     if (qFuzzyIsNull(to_ - value)) {
         return;
     }
@@ -465,6 +471,9 @@ double RangeSlider::stepSize() const
 
 void RangeSlider::setStepSize(double value)
 {
+    if (!std::isfinite(value)) {
+        return;
+    }
     if (value < 0.0 || qFuzzyIsNull(stepSize_ - value)) {
         return;
     }
@@ -480,6 +489,9 @@ double RangeSlider::touchDragThreshold() const
 
 void RangeSlider::setTouchDragThreshold(double threshold)
 {
+    if (!std::isfinite(threshold)) {
+        return;
+    }
     if (qFuzzyIsNull(touchDragThreshold_ - threshold)) {
         return;
     }
@@ -527,6 +539,9 @@ void RangeSlider::secondIncrease()
  */
 void RangeSlider::setValues(double firstVal, double secondVal, bool emitSignals)
 {
+    if (!std::isfinite(firstVal) || !std::isfinite(secondVal)) {
+        return;
+    }
     const double minimum = std::min(from_, to_);
     const double maximum = std::max(from_, to_);
 
@@ -756,6 +771,35 @@ void RangeSlider::setHandlePressed(bool isFirst, bool pressed, const QRect &hand
 }
 
 /**
+ * @brief Updates only the visual position of a handle during a non-live drag (`live_ == false`),
+ *        leaving `first_.value` and `second_.value` unchanged until pointer release.
+ */
+void RangeSlider::setVisualDragValue(bool isFirst, double dragVal)
+{
+    const double minimum = std::min(from_, to_);
+    const double maximum = std::max(from_, to_);
+    dragVal = std::clamp(dragVal, minimum, maximum);
+
+    const bool isAscending = (from_ <= to_);
+    if (!crossingEnabled_) {
+        if (isFirst) {
+            dragVal = isAscending ? std::min(dragVal, second_.value)
+                                  : std::max(dragVal, second_.value);
+        } else {
+            dragVal = isAscending ? std::max(dragVal, first_.value)
+                                  : std::min(dragVal, first_.value);
+        }
+    }
+
+    RangeHandle &target = isFirst ? first_ : second_;
+    target.position = positionAt(dragVal);
+    target.visualPosition = mirrored_ ? (1.0 - target.position) : target.position;
+
+    syncNativeSliders();
+    update();
+}
+
+/**
  * @brief Hit-tests the pointer position and synchronizes hover states for both handles.
  *
  * @param pos Cursor position in widget coordinates.
@@ -838,8 +882,6 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
 
         const int absButtons = style()->styleHint(QStyle::SH_Slider_AbsoluteSetButtons, &opt, this);
         const bool jumpDirectly = (absButtons & event->button()) != 0;
-        const bool emitNow = !jumpDirectly || live_;
-
         if (moveFirst) {
             const double targetVal = resolveGrooveTarget(first_.value, clickedVal, jumpDirectly);
             if (jumpDirectly) {
@@ -847,10 +889,8 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
             } else {
                 firstHandleActive_ = true;
             }
-            setValues(targetVal, second_.value, emitNow);
-            if (emitNow) {
-                emit firstMoved();
-            }
+            setValues(targetVal, second_.value);
+            emit firstMoved();
         } else {
             const double targetVal = resolveGrooveTarget(second_.value, clickedVal, jumpDirectly);
             if (jumpDirectly) {
@@ -858,10 +898,8 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
             } else {
                 firstHandleActive_ = false;
             }
-            setValues(first_.value, targetVal, emitNow);
-            if (emitNow) {
-                emit secondMoved();
-            }
+            setValues(first_.value, targetVal);
+            emit secondMoved();
         }
     }
 }
@@ -906,14 +944,18 @@ void RangeSlider::mouseMoveEvent(QMouseEvent *event)
     }
 
     if (first_.pressed) {
-        setValues(newVal, second_.value, live_);
         if (live_) {
+            setValues(newVal, second_.value, true);
             emit firstMoved();
+        } else {
+            setVisualDragValue(true, newVal);
         }
     } else if (second_.pressed) {
-        setValues(first_.value, newVal, live_);
         if (live_) {
+            setValues(first_.value, newVal, true);
             emit secondMoved();
+        } else {
+            setVisualDragValue(false, newVal);
         }
     }
 }
@@ -938,39 +980,25 @@ void RangeSlider::mouseReleaseEvent(QMouseEvent *event)
     const bool isUnresolvedOverlap = (first_.pressed && second_.pressed);
 
     if (!isUnresolvedOverlap) {
-        bool emittedOnSnap = false;
-
-        if (snapMode_ == SnapMode::SnapOnRelease && stepSize_ > 0.0) {
-            if (first_.pressed) {
-                const double snapped = applySnap(first_.value);
-                emittedOnSnap = !qFuzzyIsNull(snapped - first_.value);
-                setValues(snapped, second_.value);
-            } else if (second_.pressed) {
-                const double snapped = applySnap(second_.value);
-                emittedOnSnap = !qFuzzyIsNull(snapped - second_.value);
-                setValues(first_.value, snapped);
-            }
-        }
-
-        if (!live_) {
-            if (first_.pressed) {
-                emit firstMoved();
-                if (!emittedOnSnap) {
-                    emit firstValueChanged(first_.value);
-                }
-            }
-            if (second_.pressed) {
-                emit secondMoved();
-                if (!emittedOnSnap) {
-                    emit secondValueChanged(second_.value);
-                }
-            }
-        }
-
         if (first_.pressed) {
+            double finalVal = live_ ? first_.value : valueAt(first_.position);
+            if (snapMode_ == SnapMode::SnapOnRelease && stepSize_ > 0.0) {
+                finalVal = applySnap(finalVal);
+            }
+            setValues(finalVal, second_.value, true);
+            if (!live_) {
+                emit firstMoved();
+            }
             updateNativePress(firstSlider_, false, r1);
-        }
-        if (second_.pressed) {
+        } else if (second_.pressed) {
+            double finalVal = live_ ? second_.value : valueAt(second_.position);
+            if (snapMode_ == SnapMode::SnapOnRelease && stepSize_ > 0.0) {
+                finalVal = applySnap(finalVal);
+            }
+            setValues(first_.value, finalVal, true);
+            if (!live_) {
+                emit secondMoved();
+            }
             updateNativePress(secondSlider_, false, r2);
         }
     }
@@ -1278,6 +1306,9 @@ double RangeSlider::tickInterval() const
 
 void RangeSlider::setTickInterval(double interval)
 {
+    if (!std::isfinite(interval)) {
+        return;
+    }
     if (interval < 0.0 || qFuzzyIsNull(tickInterval_ - interval)) {
         return;
     }

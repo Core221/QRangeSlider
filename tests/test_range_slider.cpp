@@ -88,6 +88,8 @@ private slots:
         QTest::mouseMove(&slider, midTarget);
         QCOMPARE(spyMoved.count(), 0);
         QCOMPARE(spyChanged.count(), 0);
+        // While dragging with live = false, firstValue() must still report the pre-drag value
+        QCOMPARE(slider.firstValue(), 2.0);
 
         // Snaps to 4.0 and emits both signals only upon mouse release
         QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, midTarget);
@@ -585,6 +587,86 @@ private slots:
         QVERIFY(!slider.tickColor().isValid());
         QCOMPARE(slider.tickLength(), -1);
         QCOMPARE(slider.tickOffset(), -1);
+    }
+
+    void testIndividualQssOverridesAndNonFiniteInputs()
+    {
+        // Each individual QSS property must toggle custom groove or handle detection
+        const QStringList grooveRules = {
+            "qproperty-grooveColor: #112233;",
+            "qproperty-addPageColor: #223344;",
+            "qproperty-subPageColor: #334455;",
+            "qproperty-subPageDisabledColor: #445566;",
+            "qproperty-grooveThickness: 10;",
+            "qproperty-grooveRadius: 5;",
+        };
+        for (const QString &rule : grooveRules) {
+            RangeSlider s;
+            s.setStyleSheet(QString("RangeSlider { %1 }").arg(rule));
+            s.ensurePolished();
+            QStyleOptionRangeSlider opt;
+            opt.initFrom(&s);
+            opt.grooveColor = s.grooveColor();
+            opt.addPageColor = s.addPageColor();
+            opt.subPageColor = s.subPageColor();
+            opt.subPageDisabledColor = s.subPageDisabledColor();
+            opt.grooveThickness = s.grooveThickness();
+            opt.grooveRadius = s.grooveRadius();
+            QVERIFY2(opt.hasCustomGroove(), qPrintable(rule));
+            QVERIFY2(!opt.hasCustomHandle(), qPrintable(rule));
+        }
+
+        const QStringList handleRules = {
+            "qproperty-handleColor: #ffffff;",
+            "qproperty-handleBorderColor: #000000;",
+            "qproperty-handleHoverColor: #eeeeee;",
+            "qproperty-handleHoverBorderColor: #dddddd;",
+            "qproperty-handlePressedColor: #cccccc;",
+            "qproperty-handlePressedBorderColor: #bbbbbb;",
+            "qproperty-handleDisabledColor: #aaaaaa;",
+            "qproperty-handleSize: 22;",
+            "qproperty-handleRadius: 11;",
+            "qproperty-handleBorderWidth: 2;",
+        };
+        for (const QString &rule : handleRules) {
+            RangeSlider s;
+            s.setStyleSheet(QString("RangeSlider { %1 }").arg(rule));
+            s.ensurePolished();
+            QStyleOptionRangeSlider opt;
+            opt.initFrom(&s);
+            opt.handleColor = s.handleColor();
+            opt.handleBorderColor = s.handleBorderColor();
+            opt.handleHoverColor = s.handleHoverColor();
+            opt.handleHoverBorderColor = s.handleHoverBorderColor();
+            opt.handlePressedColor = s.handlePressedColor();
+            opt.handlePressedBorderColor = s.handlePressedBorderColor();
+            opt.handleDisabledColor = s.handleDisabledColor();
+            opt.handleSize = s.handleSize();
+            opt.handleRadius = s.handleRadius();
+            opt.handleBorderWidth = s.handleBorderWidth();
+            QVERIFY2(opt.hasCustomHandle(), qPrintable(rule));
+            QVERIFY2(!opt.hasCustomGroove(), qPrintable(rule));
+        }
+
+        // Non-finite values (NaN / Infinity) must be ignored without corrupting state
+        RangeSlider slider;
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        slider.setValues(3.0, 7.0);
+
+        const double nanVal = std::numeric_limits<double>::quiet_NaN();
+        const double infVal = std::numeric_limits<double>::infinity();
+
+        slider.setFrom(nanVal);
+        slider.setTo(infVal);
+        slider.setValues(nanVal, infVal);
+        slider.setStepSize(nanVal);
+        slider.setTickInterval(infVal);
+
+        QCOMPARE(slider.from(), 0.0);
+        QCOMPARE(slider.to(), 10.0);
+        QCOMPARE(slider.firstValue(), 3.0);
+        QCOMPARE(slider.secondValue(), 7.0);
     }
 };
 
