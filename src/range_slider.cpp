@@ -886,20 +886,32 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
             const double targetVal = resolveGrooveTarget(first_.value, clickedVal, jumpDirectly);
             if (jumpDirectly) {
                 setHandlePressed(true, true, r1);
+                if (live_) {
+                    setValues(targetVal, second_.value);
+                    emit firstMoved();
+                } else {
+                    setVisualDragValue(true, targetVal);
+                }
             } else {
                 firstHandleActive_ = true;
+                setValues(targetVal, second_.value);
+                emit firstMoved();
             }
-            setValues(targetVal, second_.value);
-            emit firstMoved();
         } else {
             const double targetVal = resolveGrooveTarget(second_.value, clickedVal, jumpDirectly);
             if (jumpDirectly) {
                 setHandlePressed(false, true, r2);
+                if (live_) {
+                    setValues(first_.value, targetVal);
+                    emit secondMoved();
+                } else {
+                    setVisualDragValue(false, targetVal);
+                }
             } else {
                 firstHandleActive_ = false;
+                setValues(first_.value, targetVal);
+                emit secondMoved();
             }
-            setValues(first_.value, targetVal);
-            emit secondMoved();
         }
     }
 }
