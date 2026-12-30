@@ -58,6 +58,9 @@ class RangeSlider : public QWidget
     Q_PROPERTY(
         double touchDragThreshold READ touchDragThreshold WRITE setTouchDragThreshold NOTIFY
             touchDragThresholdChanged)
+    Q_PROPERTY(
+        bool rangeDraggingEnabled READ rangeDraggingEnabled WRITE setRangeDraggingEnabled NOTIFY
+            rangeDraggingEnabledChanged)
 
     // Groove / Sub-Page / Add-Page QSS Properties
     Q_PROPERTY(QColor grooveColor READ grooveColor WRITE setGrooveColor)
@@ -120,6 +123,9 @@ public:
 
     bool crossingEnabled() const;
     void setCrossingEnabled(bool enabled);
+
+    bool rangeDraggingEnabled() const;
+    void setRangeDraggingEnabled(bool enabled);
 
     bool handlesCrossed() const;
 
@@ -261,6 +267,9 @@ private:
     int tickOffset_ = -1;
 
     bool crossingEnabled_ = false;
+    bool rangeDraggingEnabled_ = true;
+    bool rangeDragging_ = false;
+    double rangeDragAnchor_ = 0.0;
     bool handlesCrossed_ = false;
     bool mirrored_ = false;
     bool blockDragMove_ = false;
@@ -324,6 +333,7 @@ signals:
     void secondValueChanged(double value);
 
     void crossingEnabledChanged(bool enabled);
+    void rangeDraggingEnabledChanged(bool enabled);
     void handlesCrossedChanged(bool crossed);
     void mirroredChanged(bool mirrored);
 

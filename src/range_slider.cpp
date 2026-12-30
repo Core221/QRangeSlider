@@ -293,6 +293,24 @@ void RangeSlider::setCrossingEnabled(bool enabled)
     emit crossingEnabledChanged(enabled);
 }
 
+bool RangeSlider::rangeDraggingEnabled() const
+{
+    return rangeDraggingEnabled_;
+}
+
+void RangeSlider::setRangeDraggingEnabled(bool enabled)
+{
+    if (rangeDraggingEnabled_ == enabled) {
+        return;
+    }
+
+    rangeDraggingEnabled_ = enabled;
+    if (!enabled) {
+        rangeDragging_ = false;
+    }
+    emit rangeDraggingEnabledChanged(enabled);
+}
+
 bool RangeSlider::handlesCrossed() const
 {
     return handlesCrossed_;
@@ -639,7 +657,12 @@ void RangeSlider::resizeEvent(QResizeEvent *event)
 void RangeSlider::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::EnabledChange || event->type() == QEvent::StyleChange) {
+    if (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::StyleChange) {
+        if (styleSheet().isEmpty() && qApp && !qApp->styleSheet().isEmpty()) {
+            setStyleSheet(QStringLiteral("/* inherit app qss */"));
+        }
+        syncNativeSliders();
+    } else if (event->type() == QEvent::EnabledChange) {
         syncNativeSliders();
     }
 }
@@ -871,7 +894,21 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
 
     // Case 2: Click along the groove track.
     if (hit == QStyleOptionRangeSlider::SC_Groove) {
-        const double clickedVal = applySnap(valueFromPoint(pos, opt, r1));
+        const double rawClickedVal = valueFromPoint(pos, opt, r1);
+        const double lo = std::min(first_.value, second_.value);
+        const double hi = std::max(first_.value, second_.value);
+
+        // Case 2a: Click inside the active range span -> initiate whole-range dragging.
+        if (rangeDraggingEnabled_ && !overlapped && rawClickedVal >= lo && rawClickedVal <= hi) {
+            rangeDragging_ = true;
+            rangeDragAnchor_ = rawClickedVal;
+            touchPressPos_ = pos;
+            touchDragStarted_ = (event->source() == Qt::MouseEventNotSynthesized);
+            return;
+        }
+
+        // Case 2b: Click outside the active range span -> jump or page-step the nearest handle.
+        const double clickedVal = applySnap(rawClickedVal);
 
         bool moveFirst = false;
         if (overlapped) {
@@ -917,7 +954,7 @@ void RangeSlider::mouseMoveEvent(QMouseEvent *event)
     initRangeStyleOption(&opt);
     const QPoint pos = event->position().toPoint();
 
-    if (!first_.pressed && !second_.pressed) {
+    if (!first_.pressed && !second_.pressed && !rangeDragging_) {
         updateHoverState(pos, opt);
         return;
     }
@@ -939,6 +976,35 @@ void RangeSlider::mouseMoveEvent(QMouseEvent *event)
     }
 
     const double rawVal = valueFromPoint(pos, opt, r1);
+
+    // Shift both handles together while preserving the active interval span.
+    if (rangeDragging_) {
+        double delta = rawVal - rangeDragAnchor_;
+        if (snapMode_ == SnapMode::SnapAlways && stepSize_ > 0.0) {
+            delta = std::round(delta / stepSize_) * stepSize_;
+        }
+
+        const double minBound = std::min(from_, to_);
+        const double maxBound = std::max(from_, to_);
+        const double lo = std::min(first_.value, second_.value);
+        const double hi = std::max(first_.value, second_.value);
+
+        // Clamp delta so neither handle exceeds the slider bounds.
+        delta = std::clamp(delta, minBound - lo, maxBound - hi);
+        if (!qFuzzyIsNull(delta)) {
+            rangeDragAnchor_ += delta;
+            if (live_) {
+                setValues(first_.value + delta, second_.value + delta, true);
+                emit firstMoved();
+                emit secondMoved();
+            } else {
+                setVisualDragValue(true, valueAt(first_.position) + delta);
+                setVisualDragValue(false, valueAt(second_.position) + delta);
+            }
+        }
+        return;
+    }
+
     const double newVal = (snapMode_ == SnapMode::SnapAlways) ? applySnap(rawVal) : rawVal;
 
     // Resolve ownership once drag direction moves away from an overlapped handle pair.
@@ -978,12 +1044,33 @@ void RangeSlider::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
 
-    if (!first_.pressed && !second_.pressed) {
+    if (!first_.pressed && !second_.pressed && !rangeDragging_) {
         return;
     }
 
     QStyleOptionRangeSlider opt;
     initRangeStyleOption(&opt);
+
+    // Finalize whole-range drag, applying deferred updates or release-snapping if configured.
+    if (rangeDragging_) {
+        rangeDragging_ = false;
+        if (!live_) {
+            double f1 = valueAt(first_.position);
+            double f2 = valueAt(second_.position);
+            if (snapMode_ == SnapMode::SnapOnRelease && stepSize_ > 0.0) {
+                const double span = f2 - f1;
+                f1 = applySnap(f1);
+                f2 = f1 + span;
+            }
+            setValues(f1, f2, true);
+            emit firstMoved();
+            emit secondMoved();
+        }
+        updateHoverState(event->position().toPoint(), opt);
+        update();
+        return;
+    }
+
     const QRect r1 = style()->subControlRect(
         RangeSliderStyle::CC_RangeSlider, &opt, QStyleOptionRangeSlider::SC_FirstHandle, this);
     const QRect r2 = style()->subControlRect(
