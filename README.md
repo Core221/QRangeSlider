@@ -9,7 +9,7 @@ A dual-handle range slider widget for **Qt 6 (`QtWidgets`)** modeled after the Q
 
 ## Motivation
 
-I originally built this widget for [quappo](https://github.com), after searching in vain for a decent dual-handle range slider in C++ (`QtWidgets`). Most existing solutions are dated Qt 4/5 snippets that draw hardcoded shapes via `QPainter`—which look out of place on modern desktops like Windows 11 and miss native hover and press transitions.
+I originally built this widget for [quappo](https://github.com/Core221/quappo), after searching in vain for a decent dual-handle range slider in C++ (`QtWidgets`). Most existing solutions are dated Qt 4/5 snippets that draw hardcoded shapes via `QPainter`—which look out of place on modern desktops like Windows 11 and miss native hover and press transitions.
 
 `QRangeSlider` renders masked native `QSlider` handles on top of a clipped native groove so it blends into the active platform style, while automatically switching individual sub-controls (groove, handles, or tickmarks) to a custom vector renderer whenever `qproperty-*` colors or dimensions are configured via QSS.
 
