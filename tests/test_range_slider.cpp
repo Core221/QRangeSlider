@@ -137,6 +137,7 @@ private slots:
         slider.resize(220, 30);
         slider.setFrom(0.0);
         slider.setTo(10.0);
+        slider.setRangeDraggingEnabled(false); // <-- explizit für reines Groove-Jump-Verhalten
         slider.setValues(1.0, 9.0);
         slider.show();
         QVERIFY(QTest::qWaitForWindowExposed(&slider));
@@ -192,6 +193,7 @@ private slots:
         QTest::keyClick(&slider, Qt::Key_Up);
         QCOMPARE(slider.effectiveFirstValue(), 4.0);
     }
+
     void testStepProgrammaticHelpersAndZeroSpanRange()
     {
         RangeSlider slider;
@@ -304,7 +306,6 @@ private slots:
             QVERIFY(slider.rect().contains(r2));
         }
     }
-
     void testDisabledWidgetIgnoresInput()
     {
         RangeSlider slider(Qt::Horizontal);
@@ -322,6 +323,7 @@ private slots:
         QCOMPARE(slider.firstValue(), 2.0);
         QCOMPARE(slider.secondValue(), 8.0);
     }
+
     void testOverlappedHandlesAtRangeEdgesAndGrooveClick()
     {
         RangeSlider slider(Qt::Horizontal);
@@ -439,6 +441,7 @@ private slots:
         QCOMPARE(slider.firstValue(), 2.0);
         QCOMPARE(slider.secondValue(), 7.0);
     }
+
     void testTickmarksPropertiesAndLayoutSize()
     {
         RangeSlider slider(Qt::Horizontal);
@@ -471,7 +474,6 @@ private slots:
         QCOMPARE(slider.tickInterval(), 0.25);
         QCOMPARE(spyInt.count(), 1);
     }
-
     void testTickmarksHandleOffsetAndPainting()
     {
         RangeSlider slider(Qt::Horizontal);
@@ -668,12 +670,14 @@ private slots:
         QCOMPARE(slider.firstValue(), 3.0);
         QCOMPARE(slider.secondValue(), 7.0);
     }
+
     void testGrooveClickWithLiveFalse()
     {
         RangeSlider slider(Qt::Horizontal);
         slider.resize(220, 30);
         slider.setFrom(0.0);
         slider.setTo(10.0);
+        slider.setRangeDraggingEnabled(false); // <-- explizit für reines Groove-Jump-Verhalten
         slider.setLive(false);
         slider.setValues(1.0, 9.0);
         slider.show();
@@ -696,6 +700,156 @@ private slots:
         QVERIFY(slider.secondValue() < 8.5);
         QCOMPARE(spySecondMoved.count(), 1);
         QCOMPARE(spySecondChanged.count(), 1);
+    }
+    void testRangeDraggingSpanPreservationAndBoundaryClamping()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        slider.resize(220, 30);
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        QVERIFY(slider.rangeDraggingEnabled());
+
+        QSignalSpy spyEnabled(&slider, &RangeSlider::rangeDraggingEnabledChanged);
+        slider.setRangeDraggingEnabled(false);
+        QCOMPARE(spyEnabled.count(), 1);
+        QVERIFY(!slider.rangeDraggingEnabled());
+
+        slider.setRangeDraggingEnabled(true);
+        QCOMPARE(spyEnabled.count(), 2);
+        QVERIFY(slider.rangeDraggingEnabled());
+
+        // Setting identical value must not emit a duplicate signal
+        slider.setRangeDraggingEnabled(true);
+        QCOMPARE(spyEnabled.count(), 2);
+
+        slider.setValues(2.0, 6.0);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+
+        QSignalSpy spyFirstMoved(&slider, &RangeSlider::firstMoved);
+        QSignalSpy spySecondMoved(&slider, &RangeSlider::secondMoved);
+
+        const QPoint insideSpan(static_cast<int>(slider.width() * 0.4), slider.height() / 2);
+        const QPoint dragRight(static_cast<int>(slider.width() * 0.55), slider.height() / 2);
+
+        QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, insideSpan);
+        QTest::mouseMove(&slider, dragRight);
+        QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, dragRight);
+
+        // Both handles shift right while preserving the exact 4.0 interval span
+        QCOMPARE(slider.effectiveSecondValue() - slider.effectiveFirstValue(), 4.0);
+        QVERIFY(slider.effectiveFirstValue() > 2.0);
+        QVERIFY(slider.effectiveSecondValue() > 6.0);
+        QVERIFY(spyFirstMoved.count() >= 1);
+        QVERIFY(spySecondMoved.count() >= 1);
+
+        // Dragging past upper bound clamps at 10.0 without compressing the span
+        const QPoint farRight(slider.width() + 60, slider.height() / 2);
+        QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, dragRight);
+        QTest::mouseMove(&slider, farRight);
+        QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, farRight);
+
+        QCOMPARE(slider.effectiveSecondValue(), 10.0);
+        QCOMPARE(slider.effectiveFirstValue(), 6.0);
+
+        // Dragging past lower bound clamps at 0.0 without compressing the span
+        const QPoint nearUpperSpan(static_cast<int>(slider.width() * 0.8), slider.height() / 2);
+        const QPoint farLeft(-60, slider.height() / 2);
+        QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, nearUpperSpan);
+        QTest::mouseMove(&slider, farLeft);
+        QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, farLeft);
+
+        QCOMPARE(slider.effectiveFirstValue(), 0.0);
+        QCOMPARE(slider.effectiveSecondValue(), 4.0);
+    }
+
+    void testRangeDraggingWithSnapAndDeferredLiveFalse()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        slider.resize(220, 30);
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        slider.setStepSize(2.0);
+        slider.setRangeDraggingEnabled(true);
+        slider.setSnapMode(RangeSlider::SnapMode::SnapAlways);
+        slider.setLive(true);
+        slider.setValues(2.0, 6.0);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+
+        const QPoint insideSpan(static_cast<int>(slider.width() * 0.4), slider.height() / 2);
+        const QPoint stepRight(static_cast<int>(slider.width() * 0.62), slider.height() / 2);
+
+        QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, insideSpan);
+        QTest::mouseMove(&slider, stepRight);
+        QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, stepRight);
+
+        QCOMPARE(slider.effectiveFirstValue(), 4.0);
+        QCOMPARE(slider.effectiveSecondValue(), 8.0);
+
+        // Switch to SnapOnRelease + live = false
+        slider.setSnapMode(RangeSlider::SnapMode::SnapOnRelease);
+        slider.setLive(false);
+
+        QSignalSpy spyFirstChanged(&slider, &RangeSlider::firstValueChanged);
+        QSignalSpy spySecondChanged(&slider, &RangeSlider::secondValueChanged);
+
+        const QPoint spanCenter(static_cast<int>(slider.width() * 0.6), slider.height() / 2);
+        const QPoint dragBack(static_cast<int>(slider.width() * 0.38), slider.height() / 2);
+
+        QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, spanCenter);
+        QTest::mouseMove(&slider, dragBack);
+        // Logical values and signals remain deferred during drag
+        QCOMPARE(slider.effectiveFirstValue(), 4.0);
+        QCOMPARE(slider.effectiveSecondValue(), 8.0);
+        QCOMPARE(spyFirstChanged.count(), 0);
+        QCOMPARE(spySecondChanged.count(), 0);
+
+        QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, dragBack);
+        QCOMPARE(slider.effectiveFirstValue(), 2.0);
+        QCOMPARE(slider.effectiveSecondValue(), 6.0);
+        QCOMPARE(spyFirstChanged.count(), 1);
+        QCOMPARE(spySecondChanged.count(), 1);
+    }
+
+    void testRangeDraggingOutsideSpanStillMovesNearestHandle()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        slider.resize(220, 30);
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        slider.setRangeDraggingEnabled(true);
+        slider.setValues(3.0, 5.0);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+
+        // Click at 85% (outside [3.0, 5.0]) must move secondValue, not shift the whole range
+        const QPoint outsideRight(static_cast<int>(slider.width() * 0.85), slider.height() / 2);
+        QTest::mouseClick(&slider, Qt::LeftButton, Qt::NoModifier, outsideRight);
+
+        QCOMPARE(slider.effectiveFirstValue(), 3.0);
+        QVERIFY(slider.effectiveSecondValue() > 5.0);
+    }
+
+    void testGlobalApplicationStylesheetInheritance()
+    {
+        qApp->setStyleSheet(R"(
+        QWidget { color: palette(text); }
+        RangeSlider {
+            qproperty-subPageColor: #347fca;
+            qproperty-grooveThickness: 7;
+        }
+    )");
+
+        RangeSlider slider;
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+
+        QCOMPARE(slider.subPageColor(), QColor("#347fca"));
+        QCOMPARE(slider.grooveThickness(), 7);
+
+        // Reset global stylesheet so subsequent tests remain unaffected
+        qApp->setStyleSheet(QString());
     }
 };
 

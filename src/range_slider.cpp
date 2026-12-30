@@ -1218,6 +1218,14 @@ void RangeSlider::wheelEvent(QWheelEvent *event)
     event->accept();
 }
 
+void RangeSlider::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    if (styleSheet().isEmpty() && qApp && !qApp->styleSheet().isEmpty()) {
+        setStyleSheet(QStringLiteral("/* inherit app qss */"));
+    }
+}
+
 // ============================================================================
 // QSS Style Property Accessors & Reset
 // ============================================================================
