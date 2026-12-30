@@ -3,24 +3,24 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QSlider>
 #include <QVBoxLayout>
 #include <QWidget>
 
 #include "range_slider.hpp"
-#include "range_slider_style.hpp"
 
-int main(int argc, char *argv[]) {
+int main(int argc, char *argv[])
+{
     QApplication app(argc, argv);
-    app.setStyle(new RangeSliderStyle());
 
     QWidget window;
     window.setWindowTitle("QRangeSlider — Interactive Feature Demo");
-    window.resize(1040, 720);
+    window.resize(1160, 740);
 
-    // Dezentes Card- & Pill-Styling nur für die Demo-Container (Slider selbst bleiben nativ!)
-    window.setStyleSheet(R"(
+    // Base styling for demo containers only (sliders remain native unless styled)
+    const QString baseCardQss = R"(
         QFrame#DemoCard {
             background-color: palette(base);
             border: 1px solid palette(mid);
@@ -42,20 +42,66 @@ int main(int argc, char *argv[]) {
             font-size: 13px;
             padding-bottom: 2px;
         }
-    )");
+    )";
 
+    app.setStyleSheet(baseCardQss);
+
+    // Per-widget QSS themes (local overrides)
     const QString customQss = R"(
         RangeSlider {
-            qproperty-trackHeight: 6;
-            qproperty-trackRadius: 3;
+            qproperty-grooveThickness: 6;
+            qproperty-grooveRadius: 3;
+            qproperty-addPageColor: #3a3f4b;
+            qproperty-subPageColor: #ff6b35;
             qproperty-handleSize: 16;
+            qproperty-handleBorderWidth: 2;
             qproperty-handleRadius: 8;
-            qproperty-remainderColor: #3a3f4b;
-            qproperty-backgroundColorEnabled: #ff6b35;
             qproperty-handleColor: #ffffff;
             qproperty-handleBorderColor: #ff6b35;
             qproperty-handleHoverColor: #ffe5dc;
             qproperty-handlePressedColor: #d94e1f;
+        }
+    )";
+
+    const QString grooveOnlyQss = R"(
+        RangeSlider {
+            qproperty-grooveThickness: 8;
+            qproperty-grooveRadius: 4;
+            qproperty-addPageColor: #3a3f4b;
+            qproperty-subPageColor: #2ecc71;
+        }
+    )";
+
+    const QString handleOnlyQss = R"(
+        RangeSlider {
+            qproperty-handleSize: 18;
+            qproperty-handleBorderWidth: 2;
+            qproperty-handleRadius: 9;
+            qproperty-handleColor: #ffffff;
+            qproperty-handleBorderColor: #3b82f6;
+            qproperty-handleHoverColor: #dbeafe;
+            qproperty-handlePressedColor: #1d4ed8;
+        }
+    )";
+
+    // Global QSS themes for runtime switching test
+    const QString globalDarkOrange = R"(
+        RangeSlider {
+            qproperty-grooveThickness: 8;
+            qproperty-grooveRadius: 4;
+            qproperty-addPageColor: #2b303b;
+            qproperty-subPageColor: #ff6b35;
+            qproperty-handleSize: 18;
+            qproperty-handleBorderWidth: 2;
+            qproperty-handleRadius: 9;
+            qproperty-handleColor: #ffffff;
+            qproperty-handleBorderColor: #ff6b35;
+        }
+    )";
+
+    const QString globalMinimalAccent = R"(
+        RangeSlider {
+            qproperty-subPageColor: #8b5cf6;
         }
     )";
 
@@ -100,10 +146,37 @@ int main(int argc, char *argv[]) {
         QObject::connect(rs, &RangeSlider::firstValueChanged, pill, updateText);
         QObject::connect(rs, &RangeSlider::secondValueChanged, pill, updateText);
     };
+    auto *rootLayout = new QVBoxLayout(&window);
+    rootLayout->setContentsMargins(14, 10, 14, 14);
+    rootLayout->setSpacing(10);
 
-    auto *mainLayout = new QHBoxLayout(&window);
-    mainLayout->setContentsMargins(14, 14, 14, 14);
+    // Top bar to test runtime global stylesheet switching & unpolish() behavior
+    auto *themeBar = new QHBoxLayout();
+    auto *lblTheme = new QLabel("Global QSS Theme Test:");
+    lblTheme->setObjectName("SectionHeader");
+
+    auto *btnNative = new QPushButton("1. Native (Reset QSS)");
+    auto *btnDarkOrange = new QPushButton("2. Dark Orange (Full QSS)");
+    auto *btnMinimalAccent = new QPushButton("3. Minimal Accent Only (Partial Reset)");
+
+    themeBar->addWidget(lblTheme);
+    themeBar->addWidget(btnNative);
+    themeBar->addWidget(btnDarkOrange);
+    themeBar->addWidget(btnMinimalAccent);
+    themeBar->addStretch();
+    rootLayout->addLayout(themeBar);
+
+    QObject::connect(btnNative, &QPushButton::clicked, [&]() { app.setStyleSheet(baseCardQss); });
+    QObject::connect(btnDarkOrange, &QPushButton::clicked, [&]() {
+        app.setStyleSheet(baseCardQss + globalDarkOrange);
+    });
+    QObject::connect(btnMinimalAccent, &QPushButton::clicked, [&]() {
+        app.setStyleSheet(baseCardQss + globalMinimalAccent);
+    });
+
+    auto *mainLayout = new QHBoxLayout();
     mainLayout->setSpacing(14);
+    rootLayout->addLayout(mainLayout, 1);
 
     // ================= LEFT COLUMN: HORIZONTAL (Scrollable) =================
     auto *scrollArea = new QScrollArea();
@@ -119,14 +192,16 @@ int main(int argc, char *argv[]) {
     hHeader->setObjectName("SectionHeader");
     leftCol->addWidget(hHeader);
 
-    // H1. Referenz QSlider
+    // H1. Reference QSlider
     auto *refH = new QSlider(Qt::Horizontal);
     refH->setRange(0, 100);
     refH->setValue(50);
     QLabel *pillRefH = nullptr;
     leftCol->addWidget(makeCard("H1. Standard QSlider (Reference)", refH, &pillRefH));
     pillRefH->setText("50");
-    QObject::connect(refH, &QSlider::valueChanged, pillRefH, [pillRefH](int v) { pillRefH->setText(QString::number(v)); });
+    QObject::connect(refH, &QSlider::valueChanged, pillRefH, [pillRefH](int v) {
+        pillRefH->setText(QString::number(v));
+    });
 
     // H2. Standard Native
     auto *hNormal = new RangeSlider(Qt::Horizontal);
@@ -154,8 +229,12 @@ int main(int argc, char *argv[]) {
     hSnapRelease->setLive(false);
     hSnapRelease->setValues(0.2, 0.8);
     bindHorizontalCard(leftCol, "H5. SnapOnRelease (0.2) + live=false", hSnapRelease);
-    QObject::connect(hSnapRelease, &RangeSlider::firstMoved, [hSnapRelease]() { qDebug() << "H5 firstMoved (on release):" << hSnapRelease->effectiveFirstValue(); });
-    QObject::connect(hSnapRelease, &RangeSlider::secondMoved, [hSnapRelease]() { qDebug() << "H5 secondMoved (on release):" << hSnapRelease->effectiveSecondValue(); });
+    QObject::connect(hSnapRelease, &RangeSlider::firstMoved, [hSnapRelease]() {
+        qDebug() << "H5 firstMoved (on release):" << hSnapRelease->effectiveFirstValue();
+    });
+    QObject::connect(hSnapRelease, &RangeSlider::secondMoved, [hSnapRelease]() {
+        qDebug() << "H5 secondMoved (on release):" << hSnapRelease->effectiveSecondValue();
+    });
 
     // H6. Mirrored
     auto *hMirrored = new RangeSlider(Qt::Horizontal);
@@ -176,11 +255,23 @@ int main(int argc, char *argv[]) {
     hDisabled->setEnabled(false);
     bindHorizontalCard(leftCol, "H8. Disabled (Native)", hDisabled);
 
-    // H9. Custom QSS
+    // H9. Custom Groove Only (Native Handles)
+    auto *hGrooveOnly = new RangeSlider(Qt::Horizontal);
+    hGrooveOnly->setValues(0.25, 0.75);
+    hGrooveOnly->setStyleSheet(grooveOnlyQss);
+    bindHorizontalCard(leftCol, "H9. QSS: Groove Only (Native Handles)", hGrooveOnly);
+
+    // H10. Custom Handle Only (Native Groove)
+    auto *hHandleOnly = new RangeSlider(Qt::Horizontal);
+    hHandleOnly->setValues(0.25, 0.75);
+    hHandleOnly->setStyleSheet(handleOnlyQss);
+    bindHorizontalCard(leftCol, "H10. QSS: Handle Only (Native Groove)", hHandleOnly);
+
+    // H11. Full Custom QSS (Groove + Handles)
     auto *hStyled = new RangeSlider(Qt::Horizontal);
     hStyled->setValues(0.3, 0.7);
     hStyled->setStyleSheet(customQss);
-    bindHorizontalCard(leftCol, "H9. Custom QSS Theme", hStyled);
+    bindHorizontalCard(leftCol, "H11. QSS: Full Custom Theme", hStyled);
 
     leftCol->addStretch();
     scrollArea->setWidget(leftContainer);
@@ -230,7 +321,7 @@ int main(int argc, char *argv[]) {
         vertRow->addLayout(box);
     };
 
-    // V1. Referenz QSlider
+    // V1. Reference QSlider
     {
         auto *box = new QVBoxLayout();
         box->setSpacing(6);
@@ -246,7 +337,9 @@ int main(int argc, char *argv[]) {
         auto *refV = new QSlider(Qt::Vertical);
         refV->setRange(0, 100);
         refV->setValue(50);
-        QObject::connect(refV, &QSlider::valueChanged, pill, [pill](int v) { pill->setText(QString::number(v)); });
+        QObject::connect(refV, &QSlider::valueChanged, pill, [pill](int v) {
+            pill->setText(QString::number(v));
+        });
 
         box->addWidget(lblTitle);
         box->addWidget(pill);
@@ -281,10 +374,20 @@ int main(int argc, char *argv[]) {
     vDisabled->setEnabled(false);
     addVertRange("V6 Dis", vDisabled);
 
+    auto *vGrooveOnly = new RangeSlider(Qt::Vertical);
+    vGrooveOnly->setValues(0.25, 0.75);
+    vGrooveOnly->setStyleSheet(grooveOnlyQss);
+    addVertRange("V7 Grv", vGrooveOnly);
+
+    auto *vHandleOnly = new RangeSlider(Qt::Vertical);
+    vHandleOnly->setValues(0.25, 0.75);
+    vHandleOnly->setStyleSheet(handleOnlyQss);
+    addVertRange("V8 Hdl", vHandleOnly);
+
     auto *vStyled = new RangeSlider(Qt::Vertical);
     vStyled->setValues(0.3, 0.7);
     vStyled->setStyleSheet(customQss);
-    addVertRange("V7 QSS", vStyled);
+    addVertRange("V9 QSS", vStyled);
 
     rightCol->addWidget(vertCard, 1);
     mainLayout->addLayout(rightCol, 2);

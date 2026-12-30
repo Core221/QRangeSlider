@@ -6,7 +6,6 @@
 #include <QPainter>
 #include <QRegion>
 #include <QSlider>
-#include <QStyleHints>
 #include <QStyleOptionSlider>
 #include <QWidget>
 
@@ -15,6 +14,9 @@
 
 #include "range_slider_style.hpp"
 
+/**
+ * @brief Internal state container for a single handle of a RangeSlider.
+ */
 struct RangeHandle
 {
     bool hovered = false;
@@ -24,6 +26,14 @@ struct RangeHandle
     double visualPosition = 0.0;
 };
 
+/**
+ * @brief Dual-handle range slider widget supporting native OS rendering and custom QSS styling.
+ *
+ * Allows selecting a continuous or stepped interval `[firstValue, secondValue]` between
+ * `from` and `to`. Supports horizontal and vertical orientations, value mirroring,
+ * optional handle crossing, keyboard/wheel navigation, deferred (`live = false`) updates,
+ * and independent QSS customization of the groove, active span, and handles.
+ */
 class RangeSlider : public QWidget
 {
     Q_OBJECT
@@ -31,9 +41,6 @@ class RangeSlider : public QWidget
         Qt::Orientation orientation READ orientation WRITE setOrientation NOTIFY orientationChanged)
     Q_PROPERTY(bool vertical READ vertical STORED false)
     Q_PROPERTY(bool horizontal READ horizontal STORED false)
-    Q_PROPERTY(
-        double touchDragThreshold READ touchDragThreshold WRITE setTouchDragThreshold NOTIFY
-            touchDragThresholdChanged)
     Q_PROPERTY(
         bool crossingEnabled READ crossingEnabled WRITE setCrossingEnabled NOTIFY
             crossingEnabledChanged)
@@ -48,14 +55,19 @@ class RangeSlider : public QWidget
     Q_PROPERTY(bool live READ live WRITE setLive NOTIFY liveChanged)
     Q_PROPERTY(SnapMode snapMode READ snapMode WRITE setSnapMode NOTIFY snapModeChanged)
     Q_PROPERTY(double stepSize READ stepSize WRITE setStepSize NOTIFY stepSizeChanged)
-
-    Q_PROPERTY(QColor trackColor READ trackColor WRITE setTrackColor)
-    Q_PROPERTY(QColor remainderColor READ remainderColor WRITE setRemainderColor)
     Q_PROPERTY(
-        QColor backgroundColorEnabled READ backgroundColorEnabled WRITE setBackgroundColorEnabled)
-    Q_PROPERTY(
-        QColor backgroundColorDisabled READ backgroundColorDisabled WRITE setBackgroundColorDisabled)
+        double touchDragThreshold READ touchDragThreshold WRITE setTouchDragThreshold NOTIFY
+            touchDragThresholdChanged)
 
+    // Groove / Sub-Page / Add-Page QSS Properties
+    Q_PROPERTY(QColor grooveColor READ grooveColor WRITE setGrooveColor)
+    Q_PROPERTY(QColor addPageColor READ addPageColor WRITE setAddPageColor)
+    Q_PROPERTY(QColor subPageColor READ subPageColor WRITE setSubPageColor)
+    Q_PROPERTY(QColor subPageDisabledColor READ subPageDisabledColor WRITE setSubPageDisabledColor)
+    Q_PROPERTY(int grooveThickness READ grooveThickness WRITE setGrooveThickness)
+    Q_PROPERTY(int grooveRadius READ grooveRadius WRITE setGrooveRadius)
+
+    // Handle QSS Properties
     Q_PROPERTY(QColor handleColor READ handleColor WRITE setHandleColor)
     Q_PROPERTY(QColor handleBorderColor READ handleBorderColor WRITE setHandleBorderColor)
     Q_PROPERTY(QColor handleHoverColor READ handleHoverColor WRITE setHandleHoverColor)
@@ -65,11 +77,10 @@ class RangeSlider : public QWidget
     Q_PROPERTY(
         QColor handlePressedBorderColor READ handlePressedBorderColor WRITE
             setHandlePressedBorderColor)
-
-    Q_PROPERTY(int trackHeight READ trackHeight WRITE setTrackHeight)
-    Q_PROPERTY(int trackRadius READ trackRadius WRITE setTrackRadius)
+    Q_PROPERTY(QColor handleDisabledColor READ handleDisabledColor WRITE setHandleDisabledColor)
     Q_PROPERTY(int handleSize READ handleSize WRITE setHandleSize)
     Q_PROPERTY(int handleRadius READ handleRadius WRITE setHandleRadius)
+    Q_PROPERTY(int handleBorderWidth READ handleBorderWidth WRITE setHandleBorderWidth)
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -84,7 +95,14 @@ protected:
     void wheelEvent(QWheelEvent *event) override;
 
 public:
-    enum class SnapMode { NoSnap, SnapAlways, SnapOnRelease };
+    /**
+     * @brief Defines when values snap to multiples of `stepSize`.
+     */
+    enum class SnapMode {
+        NoSnap,       ///< Continuous movement without snapping.
+        SnapAlways,   ///< Snaps continuously while dragging or clicking.
+        SnapOnRelease ///< Snaps only when the pointer button is released.
+    };
     Q_ENUM(SnapMode)
 
     explicit RangeSlider(QWidget *parent = nullptr);
@@ -101,7 +119,10 @@ public:
     double secondValue() const;
     void setSecondValue(double value);
 
+    /** @brief Returns the lower logical bound of the active range regardless of crossing. */
     double effectiveFirstValue() const;
+
+    /** @brief Returns the upper logical bound of the active range regardless of crossing. */
     double effectiveSecondValue() const;
 
     bool mirrored() const;
@@ -119,6 +140,9 @@ public:
     bool live() const;
     void setLive(bool value);
 
+    double touchDragThreshold() const;
+    void setTouchDragThreshold(double threshold);
+
     Qt::Orientation orientation() const;
     void setOrientation(Qt::Orientation orientation);
 
@@ -127,9 +151,6 @@ public:
 
     double stepSize() const;
     void setStepSize(double value);
-
-    double touchDragThreshold() const;
-    void setTouchDragThreshold(double threshold);
 
     void firstDecrease();
     void firstIncrease();
@@ -144,18 +165,26 @@ public:
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 
-    QColor trackColor() const;
-    void setTrackColor(const QColor &c);
+    // Groove / Sub-Page / Add-Page QSS Accessors
+    QColor grooveColor() const;
+    void setGrooveColor(const QColor &c);
 
-    QColor remainderColor() const;
-    void setRemainderColor(const QColor &c);
+    QColor addPageColor() const;
+    void setAddPageColor(const QColor &c);
 
-    QColor backgroundColorEnabled() const;
-    void setBackgroundColorEnabled(const QColor &c);
+    QColor subPageColor() const;
+    void setSubPageColor(const QColor &c);
 
-    QColor backgroundColorDisabled() const;
-    void setBackgroundColorDisabled(const QColor &c);
+    QColor subPageDisabledColor() const;
+    void setSubPageDisabledColor(const QColor &c);
 
+    int grooveThickness() const;
+    void setGrooveThickness(int thickness);
+
+    int grooveRadius() const;
+    void setGrooveRadius(int radius);
+
+    // Handle QSS Accessors
     QColor handleColor() const;
     void setHandleColor(const QColor &c);
 
@@ -174,19 +203,23 @@ public:
     QColor handlePressedBorderColor() const;
     void setHandlePressedBorderColor(const QColor &c);
 
-    int trackHeight() const;
-    void setTrackHeight(int h);
-
-    int trackRadius() const;
-    void setTrackRadius(int r);
+    QColor handleDisabledColor() const;
+    void setHandleDisabledColor(const QColor &c);
 
     int handleSize() const;
-    void setHandleSize(int s);
+    void setHandleSize(int size);
 
     int handleRadius() const;
-    void setHandleRadius(int r);
+    void setHandleRadius(int radius);
+
+    int handleBorderWidth() const;
+    void setHandleBorderWidth(int width);
+
+    void resetStyleProperties();
 
 private:
+    static constexpr int kNativeSliderResolution = 10000;
+
     RangeHandle first_;
     RangeHandle second_;
     Qt::Orientation orientation_ = Qt::Horizontal;
@@ -205,39 +238,49 @@ private:
     bool live_ = true;
     SnapMode snapMode_ = SnapMode::NoSnap;
     double stepSize_ = 0.0;
-    double touchDragThreshold_ = 0.0;
 
-    QColor trackColor_;
-    QColor remainderColor_;
-    QColor backgroundColorEnabled_;
-    QColor backgroundColorDisabled_;
+    double touchDragThreshold_ = 0.0;
+    QPoint touchPressPos_;
+    bool touchDragStarted_ = false;
+
+    QColor grooveColor_;
+    QColor addPageColor_;
+    QColor subPageColor_;
+    QColor subPageDisabledColor_;
+
     QColor handleColor_;
     QColor handleBorderColor_;
     QColor handleHoverColor_;
     QColor handleHoverBorderColor_;
     QColor handlePressedColor_;
     QColor handlePressedBorderColor_;
+    QColor handleDisabledColor_;
 
-    int trackHeight_ = -1;
-    int trackRadius_ = -1;
+    int grooveThickness_ = -1;
+    int grooveRadius_ = -1;
     int handleSize_ = -1;
     int handleRadius_ = -1;
+    int handleBorderWidth_ = -1;
 
     bool firstHandleActive_ = true;
 
     void setHandlesCrossed(bool crossed);
-    bool hasCustomQss() const;
-    void syncSingleNativeSlider(QSlider *slider, const RangeHandle &handle);
-    void syncNativeSliders();
     QSize calculateSizeHint(int defaultLength) const;
-    void updateNativeHover(QSlider *slider, bool hovered, const QRect &handleRect);
-    void updateNativePress(QSlider *slider, bool pressed, const QRect &handleRect);
-
     double valueFromPoint(
         const QPoint &pos, const QStyleOptionRangeSlider &opt, const QRect &handleRect) const;
     double applySnap(double value) const;
     double resolveGrooveTarget(double currentVal, double clickedVal, bool jumpDirectly) const;
     void setHandlePressed(bool isFirst, bool pressed, const QRect &handleRect);
+    void updateHoverState(const QPoint &pos, const QStyleOptionRangeSlider &opt);
+
+    bool hasCustomHandleQss() const;
+    void syncSingleNativeSlider(QSlider *slider, const RangeHandle &handle);
+    void syncNativeSliders();
+    void updateNativeHover(QSlider *slider, bool hovered, const QRect &handleRect);
+    void updateNativePress(QSlider *slider, bool pressed, const QRect &handleRect);
+
+    template<typename T>
+    void setStyleProperty(T &member, const T &value, bool affectsGeometry = false);
 
 signals:
     void firstMoved();
@@ -253,9 +296,9 @@ signals:
     void fromChanged(double from);
     void toChanged(double to);
     void liveChanged(bool live);
+    void touchDragThresholdChanged(double threshold);
 
     void orientationChanged(Qt::Orientation orientation);
     void snapModeChanged(SnapMode mode);
     void stepSizeChanged(double stepSize);
-    void touchDragThresholdChanged(double threshold);
 };

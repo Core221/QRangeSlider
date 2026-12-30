@@ -1,18 +1,35 @@
 #include "range_slider.hpp"
+#include <QStyleHints>
 
+/**
+ * @brief Constructs a horizontal RangeSlider with default bounds `[0.0, 1.0]`.
+ *
+ * @param parent Optional parent widget.
+ */
 RangeSlider::RangeSlider(QWidget *parent)
     : RangeSlider(Qt::Horizontal, parent)
 {}
 
+/**
+ * @brief Constructs a RangeSlider with the specified orientation and default bounds `[0.0, 1.0]`.
+ *
+ * Initializes the custom RangeSliderStyle, creates the two internal HandleOnlySliderStyle
+ * helper QSliders for native handle rendering, configures size policies, and sets initial
+ * values to `0.0` and `1.0`.
+ *
+ * @param orientation Initial slider orientation (`Qt::Horizontal` or `Qt::Vertical`).
+ * @param parent      Optional parent widget.
+ */
 RangeSlider::RangeSlider(Qt::Orientation orientation, QWidget *parent)
     : QWidget(parent)
     , orientation_(orientation)
     , touchDragThreshold_(QApplication::styleHints()->startDragDistance())
 {
-    if (!qobject_cast<RangeSliderStyle *>(QApplication::style())) {
-        QApplication::setStyle(new RangeSliderStyle());
-    }
+    auto *sliderStyle = new RangeSliderStyle();
+    sliderStyle->setParent(this);
+    setStyle(sliderStyle);
 
+    // Create invisible native helper sliders to render OS-specific handle visuals and animations.
     handleStyle_ = new HandleOnlySliderStyle();
     firstSlider_ = new QSlider(orientation, this);
     secondSlider_ = new QSlider(orientation, this);
@@ -20,7 +37,7 @@ RangeSlider::RangeSlider(Qt::Orientation orientation, QWidget *parent)
 
     for (QSlider *s : {firstSlider_, secondSlider_}) {
         s->setStyle(handleStyle_);
-        s->setRange(0, 10000);
+        s->setRange(0, kNativeSliderResolution);
         s->setFocusPolicy(Qt::NoFocus);
         s->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     }
@@ -36,12 +53,27 @@ RangeSlider::RangeSlider(Qt::Orientation orientation, QWidget *parent)
     setMouseTracking(true);
 }
 
-bool RangeSlider::hasCustomQss() const
+/**
+ * @brief Checks whether any custom QSS handle property is currently active.
+ *
+ * @return True if handles are rendered via custom QSS; false if native helper sliders are used.
+ */
+bool RangeSlider::hasCustomHandleQss() const
 {
-    return trackColor_.isValid() || remainderColor_.isValid() || backgroundColorEnabled_.isValid()
-           || handleColor_.isValid() || handleSize_ > 0 || trackHeight_ > 0;
+    QStyleOptionRangeSlider opt;
+    initRangeStyleOption(&opt);
+    return opt.hasCustomHandle();
 }
 
+/**
+ * @brief Synchronizes an internal helper QSlider with a logical RangeHandle state.
+ *
+ * Updates orientation, geometry, enabled state, normalized slider position, and pressed state,
+ * then applies a widget mask around the native handle bounds so only the handle area is exposed.
+ *
+ * @param slider Target internal helper QSlider (`firstSlider_` or `secondSlider_`).
+ * @param handle Logical handle state to mirror.
+ */
 void RangeSlider::syncSingleNativeSlider(QSlider *slider, const RangeHandle &handle)
 {
     slider->setOrientation(orientation_);
@@ -55,7 +87,7 @@ void RangeSlider::syncSingleNativeSlider(QSlider *slider, const RangeHandle &han
         slider->setSliderDown(handle.pressed);
     }
 
-    // Build style option to query the exact native handle rect from the active style
+    // Query exact native handle rectangle to mask out the rest of the helper widget.
     QStyleOptionSlider opt;
     opt.initFrom(slider);
     opt.orientation = slider->orientation();
@@ -65,20 +97,31 @@ void RangeSlider::syncSingleNativeSlider(QSlider *slider, const RangeHandle &han
     opt.maximum = slider->maximum();
     opt.sliderPosition = slider->sliderPosition();
 
-    // Clip the helper slider to its own handle bounds (including a 2px margin for shadows/hover)
+    constexpr int kMaskMargin = 2;
     const QRect handleRect
         = slider->style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, slider);
-    slider->setMask(QRegion(handleRect.adjusted(-2, -2, 2, 2)));
+    slider->setMask(
+        QRegion(handleRect.adjusted(-kMaskMargin, -kMaskMargin, kMaskMargin, kMaskMargin)));
 }
 
+/**
+ * @brief Synchronizes both internal native helper sliders and updates their stacking order.
+ *
+ * Keeps `firstSlider_` sized to the widget bounds as a reference for style queries,
+ * hides both helper sliders when custom QSS handles are active, and raises the actively
+ * pressed or last-selected handle above the other.
+ */
 void RangeSlider::syncNativeSliders()
 {
     if (!firstSlider_ || !secondSlider_) {
         return;
     }
 
-    // Hide native helper sliders when custom QSS styling takes over rendering
-    if (hasCustomQss()) {
+    // Always keep firstSlider_ geometry in sync so it serves as an exact native reference.
+    firstSlider_->setOrientation(orientation_);
+    firstSlider_->setGeometry(rect());
+
+    if (hasCustomHandleQss()) {
         firstSlider_->hide();
         secondSlider_->hide();
         return;
@@ -90,19 +133,26 @@ void RangeSlider::syncNativeSliders()
     syncSingleNativeSlider(firstSlider_, first_);
     syncSingleNativeSlider(secondSlider_, second_);
 
-    // Bring the actively pressed handle to the front in case handles overlap
-    if (first_.pressed) {
+    if (first_.pressed || (!second_.pressed && firstHandleActive_)) {
         firstSlider_->raise();
-    } else if (second_.pressed) {
+    } else {
         secondSlider_->raise();
     }
 }
 
+/**
+ * @brief Forwards synthetic hover enter/move or leave events to a native helper QSlider.
+ *
+ * @param slider     Target internal helper QSlider.
+ * @param hovered    True if the cursor entered or moved over the handle; false on leave.
+ * @param handleRect Bounding rectangle of the handle in widget coordinates.
+ */
 void RangeSlider::updateNativeHover(QSlider *slider, bool hovered, const QRect &handleRect)
 {
-    if (!slider || hasCustomQss()) {
+    if (!slider || hasCustomHandleQss()) {
         return;
     }
+
     const QPointF center = handleRect.center();
     const QPointF outside(-20.0, -20.0);
     if (hovered) {
@@ -116,13 +166,21 @@ void RangeSlider::updateNativeHover(QSlider *slider, bool hovered, const QRect &
     }
 }
 
+/**
+ * @brief Forwards synthetic mouse press or release events to a native helper QSlider.
+ *
+ * Triggers platform-specific press/release visual feedback on the helper handle.
+ *
+ * @param slider     Target internal helper QSlider.
+ * @param pressed    True on button press; false on button release.
+ * @param handleRect Bounding rectangle of the handle in widget coordinates.
+ */
 void RangeSlider::updateNativePress(QSlider *slider, bool pressed, const QRect &handleRect)
 {
-    if (!slider || hasCustomQss()) {
+    if (!slider || hasCustomHandleQss()) {
         return;
     }
 
-    // Simulate a native mouse press/release on the handle center to trigger OS animations
     const QEvent::Type type = pressed ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease;
     const Qt::MouseButtons buttons = pressed ? Qt::LeftButton : Qt::NoButton;
     const QPointF center = handleRect.center();
@@ -131,6 +189,11 @@ void RangeSlider::updateNativePress(QSlider *slider, bool pressed, const QRect &
     QCoreApplication::sendEvent(slider, &event);
 }
 
+/**
+ * @brief Populates a QStyleOptionRangeSlider with the current state, metrics, and QSS properties.
+ *
+ * @param opt Pointer to the style option structure to populate.
+ */
 void RangeSlider::initRangeStyleOption(QStyleOptionRangeSlider *opt) const
 {
     opt->initFrom(this);
@@ -138,32 +201,49 @@ void RangeSlider::initRangeStyleOption(QStyleOptionRangeSlider *opt) const
     opt->orientation = orientation_;
     opt->firstVisualPosition = first_.visualPosition;
     opt->secondVisualPosition = second_.visualPosition;
+    opt->firstHandleActive = firstHandleActive_;
     opt->firstHovered = first_.hovered;
     opt->firstPressed = first_.pressed;
     opt->secondHovered = second_.hovered;
     opt->secondPressed = second_.pressed;
 
-    opt->trackColor = trackColor_;
-    opt->remainderColor = remainderColor_;
-    opt->backgroundColorEnabled = backgroundColorEnabled_;
-    opt->backgroundColorDisabled = backgroundColorDisabled_;
+    opt->grooveColor = grooveColor_;
+    opt->addPageColor = addPageColor_;
+    opt->subPageColor = subPageColor_;
+    opt->subPageDisabledColor = subPageDisabledColor_;
+
     opt->handleColor = handleColor_;
     opt->handleBorderColor = handleBorderColor_;
     opt->handleHoverColor = handleHoverColor_;
     opt->handleHoverBorderColor = handleHoverBorderColor_;
     opt->handlePressedColor = handlePressedColor_;
     opt->handlePressedBorderColor = handlePressedBorderColor_;
-    opt->trackHeight = trackHeight_;
-    opt->trackRadius = trackRadius_;
+    opt->handleDisabledColor = handleDisabledColor_;
+
+    opt->grooveThickness = grooveThickness_;
+    opt->grooveRadius = grooveRadius_;
     opt->handleSize = handleSize_;
     opt->handleRadius = handleRadius_;
+    opt->handleBorderWidth = handleBorderWidth_;
+    opt->referenceSlider = firstSlider_;
 }
+// ============================================================================
+// Range, Orientation, Snap & Behavior Properties
+// ============================================================================
 
 bool RangeSlider::crossingEnabled() const
 {
     return crossingEnabled_;
 }
 
+/**
+ * @brief Enables or disables handle crossing.
+ *
+ * When disabling crossing while handles are currently crossed, swaps `firstValue` and
+ * `secondValue` so the logical order remains valid without jumping visually.
+ *
+ * @param enabled True to allow handles to pass each other; false to clamp them against each other.
+ */
 void RangeSlider::setCrossingEnabled(bool enabled)
 {
     if (crossingEnabled_ == enabled) {
@@ -305,6 +385,11 @@ Qt::Orientation RangeSlider::orientation() const
     return orientation_;
 }
 
+/**
+ * @brief Sets the slider orientation and re-evaluates orientation-dependent QSS rules.
+ *
+ * @param orientation Target orientation (`Qt::Horizontal` or `Qt::Vertical`).
+ */
 void RangeSlider::setOrientation(Qt::Orientation orientation)
 {
     if (orientation_ == orientation) {
@@ -317,6 +402,10 @@ void RangeSlider::setOrientation(Qt::Orientation orientation)
     } else {
         setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     }
+
+    // Re-evaluate QSS rules such as RangeSlider[horizontal="true"] / [vertical="true"].
+    style()->unpolish(this);
+    style()->polish(this);
 
     syncNativeSliders();
     updateGeometry();
@@ -360,10 +449,9 @@ double RangeSlider::touchDragThreshold() const
 
 void RangeSlider::setTouchDragThreshold(double threshold)
 {
-    if (threshold < 0.0 || qFuzzyIsNull(touchDragThreshold_ - threshold)) {
+    if (qFuzzyIsNull(touchDragThreshold_ - threshold)) {
         return;
     }
-
     touchDragThreshold_ = threshold;
     emit touchDragThresholdChanged(threshold);
 }
@@ -391,7 +479,21 @@ void RangeSlider::secondIncrease()
     const double step = stepSize_ > 0.0 ? stepSize_ : 0.1;
     setValues(first_.value, second_.value + step);
 }
+// ============================================================================
+// Value & Position Mapping
+// ============================================================================
 
+/**
+ * @brief Updates both handle values simultaneously, enforcing range bounds and crossing rules.
+ *
+ * Clamps `firstVal` and `secondVal` to `[min(from_, to_), max(from_, to_)]`, prevents
+ * crossing when `crossingEnabled_` is false, recalculates normalized logical and visual
+ * positions, synchronizes native helper sliders, and emits change signals if requested.
+ *
+ * @param firstVal    Desired value for the first handle.
+ * @param secondVal   Desired value for the second handle.
+ * @param emitSignals True to emit `firstValueChanged` / `secondValueChanged` on change.
+ */
 void RangeSlider::setValues(double firstVal, double secondVal, bool emitSignals)
 {
     const double minimum = std::min(from_, to_);
@@ -444,12 +546,24 @@ void RangeSlider::setValues(double firstVal, double secondVal, bool emitSignals)
     }
 }
 
+/**
+ * @brief Converts a normalized logical position in `[0.0, 1.0]` to a value in `[from, to]`.
+ *
+ * @param position Normalized position along the logical range.
+ * @return Corresponding value between `from_` and `to_`.
+ */
 double RangeSlider::valueAt(double position) const
 {
     position = std::clamp(position, 0.0, 1.0);
     return from_ + position * (to_ - from_);
 }
 
+/**
+ * @brief Converts a value in `[from, to]` to a normalized logical position in `[0.0, 1.0]`.
+ *
+ * @param value Value within the slider's range.
+ * @return Normalized position (`0.0` if `from_ == to_`).
+ */
 double RangeSlider::positionAt(double value) const
 {
     if (qFuzzyIsNull(from_ - to_)) {
@@ -457,6 +571,10 @@ double RangeSlider::positionAt(double value) const
     }
     return (value - from_) / (to_ - from_);
 }
+
+// ============================================================================
+// Painting, Sizing & Layout Events
+// ============================================================================
 
 void RangeSlider::paintEvent(QPaintEvent *)
 {
@@ -480,33 +598,22 @@ void RangeSlider::changeEvent(QEvent *event)
     }
 }
 
+/**
+ * @brief Delegates preferred or minimum widget size computation to `RangeSliderStyle::sizeFromContents`.
+ *
+ * @param defaultLength Preferred length along the main axis (`0` for `minimumSizeHint()`).
+ * @return Calculated widget QSize in pixels.
+ */
 QSize RangeSlider::calculateSizeHint(int defaultLength) const
 {
     ensurePolished();
 
-    QStyleOptionSlider opt;
-    opt.initFrom(this);
-    opt.orientation = orientation_;
+    QStyleOptionRangeSlider opt;
+    initRangeStyleOption(&opt);
 
-    // Query base style metrics
-    const int borderWidth = style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &opt, this);
-    const int nativeLength = style()->pixelMetric(QStyle::PM_SliderLength, &opt, this);
-    const int nativeThickness = style()->pixelMetric(QStyle::PM_SliderThickness, &opt, this);
-
-    // Account for custom QSS handle or track overrides
-    const int effectiveLength = (handleSize_ > 0) ? (handleSize_ + borderWidth + 2) : nativeLength;
-    const int effectiveThickness = std::max({nativeThickness, trackHeight_, effectiveLength});
-
-    // Use either the preferred default length or enough space for two adjacent handles
-    const int mainLength = (defaultLength > 0) ? defaultLength : (effectiveLength * 2);
-
-    QSize baseSize(mainLength, effectiveThickness);
-    if (orientation_ == Qt::Vertical) {
-        baseSize.transpose();
-    }
-
-    const QSize nativeSize = style()->sizeFromContents(QStyle::CT_Slider, &opt, baseSize, this);
-    return nativeSize.expandedTo(baseSize);
+    const QSize contents = (orientation_ == Qt::Horizontal) ? QSize(defaultLength, 0)
+                                                            : QSize(0, defaultLength);
+    return style()->sizeFromContents(RangeSliderStyle::CT_RangeSlider, &opt, contents, this);
 }
 
 QSize RangeSlider::sizeHint() const
@@ -520,13 +627,27 @@ QSize RangeSlider::minimumSizeHint() const
     return calculateSizeHint(0);
 }
 
+// ============================================================================
+// Pointer, Keyboard & Wheel Interaction Helpers
+// ============================================================================
+
+/**
+ * @brief Maps a widget-local pixel coordinate to a logical slider value.
+ *
+ * Accounts for handle travel padding at both ends of the groove, vertical orientation
+ * inversion, and `mirrored_` direction.
+ *
+ * @param pos        Cursor position in widget coordinates.
+ * @param opt        Populated RangeSlider style option.
+ * @param handleRect Bounding rectangle of a handle (used for travel span calculation).
+ * @return Corresponding value within `[from_, to_]`.
+ */
 double RangeSlider::valueFromPoint(
     const QPoint &pos, const QStyleOptionRangeSlider &opt, const QRect &handleRect) const
 {
     const QRect groove = style()->subControlRect(
         RangeSliderStyle::CC_RangeSlider, &opt, QStyleOptionRangeSlider::SC_Groove, this);
 
-    // Map pixel coordinate to a normalized [0.0, 1.0] visual position along the groove
     double visualPos = 0.0;
     if (orientation_ == Qt::Horizontal) {
         const int pad = handleRect.width() / 2;
@@ -547,6 +668,12 @@ double RangeSlider::valueFromPoint(
     return valueAt(logicalPos);
 }
 
+/**
+ * @brief Snaps a value to the nearest multiple of `stepSize_` relative to `from_` if snapping is enabled.
+ *
+ * @param value Raw value to snap.
+ * @return Snapped value, or `value` unchanged if `SnapMode::NoSnap` or `stepSize_ <= 0`.
+ */
 double RangeSlider::applySnap(double value) const
 {
     if (snapMode_ == SnapMode::NoSnap || stepSize_ <= 0.0) {
@@ -555,18 +682,35 @@ double RangeSlider::applySnap(double value) const
     return from_ + std::round((value - from_) / stepSize_) * stepSize_;
 }
 
+/**
+ * @brief Computes the target value when the user clicks directly on the groove track.
+ *
+ * Jumps straight to `clickedVal` when `SH_Slider_AbsoluteSetButtons` matches, or steps
+ * by a page increment (`10 * stepSize_` or 10% of the total range) otherwise.
+ *
+ * @param currentVal   Current value of the selected handle.
+ * @param clickedVal   Logical value corresponding to the clicked point.
+ * @param jumpDirectly True if the mouse button triggers an immediate jump.
+ * @return Target value for the handle.
+ */
 double RangeSlider::resolveGrooveTarget(double currentVal, double clickedVal, bool jumpDirectly) const
 {
     if (jumpDirectly) {
         return clickedVal;
     }
 
-    // Move by a page step (10x stepSize_ or 10% of total range) towards the clicked position
     const double pageStep = (stepSize_ > 0.0) ? (stepSize_ * 10.0) : (std::abs(to_ - from_) * 0.1);
     return (clickedVal > currentVal) ? std::min(clickedVal, currentVal + pageStep)
                                      : std::max(clickedVal, currentVal - pageStep);
 }
 
+/**
+ * @brief Updates the pressed state, active focus handle, and native helper press animation for one handle.
+ *
+ * @param isFirst    True for the first handle; false for the second handle.
+ * @param pressed    New pressed state.
+ * @param handleRect Bounding rectangle of the handle in widget coordinates.
+ */
 void RangeSlider::setHandlePressed(bool isFirst, bool pressed, const QRect &handleRect)
 {
     if (isFirst) {
@@ -580,6 +724,34 @@ void RangeSlider::setHandlePressed(bool isFirst, bool pressed, const QRect &hand
     }
 }
 
+/**
+ * @brief Hit-tests the pointer position and synchronizes hover states for both handles.
+ *
+ * @param pos Cursor position in widget coordinates.
+ * @param opt Populated RangeSlider style option.
+ */
+void RangeSlider::updateHoverState(const QPoint &pos, const QStyleOptionRangeSlider &opt)
+{
+    const auto hit
+        = style()->hitTestComplexControl(RangeSliderStyle::CC_RangeSlider, &opt, pos, this);
+    const bool h1 = (hit == QStyleOptionRangeSlider::SC_FirstHandle);
+    const bool h2 = (hit == QStyleOptionRangeSlider::SC_SecondHandle);
+
+    if (first_.hovered != h1) {
+        first_.hovered = h1;
+        const QRect r1 = style()->subControlRect(
+            RangeSliderStyle::CC_RangeSlider, &opt, QStyleOptionRangeSlider::SC_FirstHandle, this);
+        updateNativeHover(firstSlider_, h1, r1);
+        update();
+    }
+    if (second_.hovered != h2) {
+        second_.hovered = h2;
+        const QRect r2 = style()->subControlRect(
+            RangeSliderStyle::CC_RangeSlider, &opt, QStyleOptionRangeSlider::SC_SecondHandle, this);
+        updateNativeHover(secondSlider_, h2, r2);
+        update();
+    }
+}
 void RangeSlider::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton) {
@@ -603,11 +775,13 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
 
     const bool overlapped = !crossingEnabled_ && qFuzzyIsNull(first_.value - second_.value);
 
-    // Case 1: User clicked directly on one of the handles
+    // Case 1: Direct press on either handle.
     if (hit == QStyleOptionRangeSlider::SC_FirstHandle
         || hit == QStyleOptionRangeSlider::SC_SecondHandle) {
+        touchPressPos_ = pos;
+        touchDragStarted_ = (event->source() == Qt::MouseEventNotSynthesized);
+
         if (overlapped) {
-            // Mark both as pressed; mouseMoveEvent will resolve the active one based on drag direction
             first_.pressed = true;
             second_.pressed = true;
         } else {
@@ -619,7 +793,7 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
         return;
     }
 
-    // Case 2: User clicked on the track/groove
+    // Case 2: Click along the groove track.
     if (hit == QStyleOptionRangeSlider::SC_Groove) {
         const double clickedVal = applySnap(valueFromPoint(pos, opt, r1));
 
@@ -633,8 +807,6 @@ void RangeSlider::mousePressEvent(QMouseEvent *event)
 
         const int absButtons = style()->styleHint(QStyle::SH_Slider_AbsoluteSetButtons, &opt, this);
         const bool jumpDirectly = (absButtons & event->button()) != 0;
-
-        // Suppress valueChanged during direct-jump drags when live_ is disabled
         const bool emitNow = !jumpDirectly || live_;
 
         if (moveFirst) {
@@ -669,44 +841,27 @@ void RangeSlider::mouseMoveEvent(QMouseEvent *event)
     initRangeStyleOption(&opt);
     const QPoint pos = event->position().toPoint();
 
-    // Case 1: Hover mode (neither handle is pressed)
     if (!first_.pressed && !second_.pressed) {
-        const auto hit
-            = style()->hitTestComplexControl(RangeSliderStyle::CC_RangeSlider, &opt, pos, this);
-        const bool h1 = (hit == QStyleOptionRangeSlider::SC_FirstHandle);
-        const bool h2 = (hit == QStyleOptionRangeSlider::SC_SecondHandle);
-
-        if (first_.hovered != h1) {
-            first_.hovered = h1;
-            const QRect r1 = style()->subControlRect(
-                RangeSliderStyle::CC_RangeSlider,
-                &opt,
-                QStyleOptionRangeSlider::SC_FirstHandle,
-                this);
-            updateNativeHover(firstSlider_, h1, r1);
-            update();
-        }
-        if (second_.hovered != h2) {
-            second_.hovered = h2;
-            const QRect r2 = style()->subControlRect(
-                RangeSliderStyle::CC_RangeSlider,
-                &opt,
-                QStyleOptionRangeSlider::SC_SecondHandle,
-                this);
-            updateNativeHover(secondSlider_, h2, r2);
-            update();
-        }
+        updateHoverState(pos, opt);
         return;
     }
 
-    // Case 2: Drag mode
     const QRect r1 = style()->subControlRect(
         RangeSliderStyle::CC_RangeSlider, &opt, QStyleOptionRangeSlider::SC_FirstHandle, this);
+
+    if (!touchDragStarted_) {
+        const int delta = (orientation_ == Qt::Horizontal) ? std::abs(pos.x() - touchPressPos_.x())
+                                                           : std::abs(pos.y() - touchPressPos_.y());
+        if (delta < touchDragThreshold_) {
+            return;
+        }
+        touchDragStarted_ = true;
+    }
 
     const double rawVal = valueFromPoint(pos, opt, r1);
     const double newVal = (snapMode_ == SnapMode::SnapAlways) ? applySnap(rawVal) : rawVal;
 
-    // Resolve which handle takes ownership when dragging from an overlapped position
+    // Resolve ownership once drag direction moves away from an overlapped handle pair.
     if (first_.pressed && second_.pressed) {
         if (qFuzzyIsNull(rawVal - first_.value)) {
             return;
@@ -719,7 +874,6 @@ void RangeSlider::mouseMoveEvent(QMouseEvent *event)
         setHandlePressed(dragTowardFirst, true, r1);
     }
 
-    // Update active handle value and suppress signals if live_ is disabled
     if (first_.pressed) {
         setValues(newVal, second_.value, live_);
         if (live_) {
@@ -732,7 +886,6 @@ void RangeSlider::mouseMoveEvent(QMouseEvent *event)
         }
     }
 }
-
 void RangeSlider::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton) {
@@ -751,13 +904,11 @@ void RangeSlider::mouseReleaseEvent(QMouseEvent *event)
     const QRect r2 = style()->subControlRect(
         RangeSliderStyle::CC_RangeSlider, &opt, QStyleOptionRangeSlider::SC_SecondHandle, this);
 
-    // If both flags are still true, the user clicked overlapped handles without dragging
     const bool isUnresolvedOverlap = (first_.pressed && second_.pressed);
 
     if (!isUnresolvedOverlap) {
         bool emittedOnSnap = false;
 
-        // Apply final snapping if SnapOnRelease is configured
         if (snapMode_ == SnapMode::SnapOnRelease && stepSize_ > 0.0) {
             if (first_.pressed) {
                 const double snapped = applySnap(first_.value);
@@ -770,7 +921,6 @@ void RangeSlider::mouseReleaseEvent(QMouseEvent *event)
             }
         }
 
-        // Emit final movement and value signals when live_ updates were suppressed during dragging
         if (!live_) {
             if (first_.pressed) {
                 emit firstMoved();
@@ -786,7 +936,6 @@ void RangeSlider::mouseReleaseEvent(QMouseEvent *event)
             }
         }
 
-        // Reset native pressed states
         if (first_.pressed) {
             updateNativePress(firstSlider_, false, r1);
         }
@@ -798,15 +947,7 @@ void RangeSlider::mouseReleaseEvent(QMouseEvent *event)
     first_.pressed = false;
     second_.pressed = false;
 
-    // Re-evaluate hover state at the release position
-    const QPoint pos = event->position().toPoint();
-    const auto hit
-        = style()->hitTestComplexControl(RangeSliderStyle::CC_RangeSlider, &opt, pos, this);
-    first_.hovered = (hit == QStyleOptionRangeSlider::SC_FirstHandle);
-    second_.hovered = (hit == QStyleOptionRangeSlider::SC_SecondHandle);
-    updateNativeHover(firstSlider_, first_.hovered, r1);
-    updateNativeHover(secondSlider_, second_.hovered, r2);
-
+    updateHoverState(event->position().toPoint(), opt);
     syncNativeSliders();
     update();
 }
@@ -824,6 +965,7 @@ void RangeSlider::leaveEvent(QEvent *event)
     update();
     QWidget::leaveEvent(event);
 }
+
 void RangeSlider::keyPressEvent(QKeyEvent *event)
 {
     auto increase = [&]() {
@@ -917,146 +1059,197 @@ void RangeSlider::wheelEvent(QWheelEvent *event)
     event->accept();
 }
 
-QColor RangeSlider::trackColor() const
+// ============================================================================
+// QSS Style Property Accessors & Reset
+// ============================================================================
+
+template<typename T>
+void RangeSlider::setStyleProperty(T &member, const T &value, bool affectsGeometry)
 {
-    return trackColor_;
-}
-void RangeSlider::setTrackColor(const QColor &c)
-{
-    trackColor_ = c;
+    if (member == value) {
+        return;
+    }
+
+    member = value;
     syncNativeSliders();
+    if (affectsGeometry) {
+        updateGeometry();
+    }
     update();
 }
-QColor RangeSlider::remainderColor() const
+
+QColor RangeSlider::grooveColor() const
 {
-    return remainderColor_;
+    return grooveColor_;
 }
-void RangeSlider::setRemainderColor(const QColor &c)
+void RangeSlider::setGrooveColor(const QColor &c)
 {
-    remainderColor_ = c;
-    syncNativeSliders();
-    update();
+    setStyleProperty(grooveColor_, c);
 }
-QColor RangeSlider::backgroundColorEnabled() const
+
+QColor RangeSlider::addPageColor() const
 {
-    return backgroundColorEnabled_;
+    return addPageColor_;
 }
-void RangeSlider::setBackgroundColorEnabled(const QColor &c)
+void RangeSlider::setAddPageColor(const QColor &c)
 {
-    backgroundColorEnabled_ = c;
-    syncNativeSliders();
-    update();
+    setStyleProperty(addPageColor_, c);
 }
-QColor RangeSlider::backgroundColorDisabled() const
+
+QColor RangeSlider::subPageColor() const
 {
-    return backgroundColorDisabled_;
+    return subPageColor_;
 }
-void RangeSlider::setBackgroundColorDisabled(const QColor &c)
+void RangeSlider::setSubPageColor(const QColor &c)
 {
-    backgroundColorDisabled_ = c;
-    syncNativeSliders();
-    update();
+    setStyleProperty(subPageColor_, c);
 }
+
+QColor RangeSlider::subPageDisabledColor() const
+{
+    return subPageDisabledColor_;
+}
+void RangeSlider::setSubPageDisabledColor(const QColor &c)
+{
+    setStyleProperty(subPageDisabledColor_, c);
+}
+
+int RangeSlider::grooveThickness() const
+{
+    return grooveThickness_;
+}
+void RangeSlider::setGrooveThickness(int thickness)
+{
+    setStyleProperty(grooveThickness_, thickness, true);
+}
+
+int RangeSlider::grooveRadius() const
+{
+    return grooveRadius_;
+}
+void RangeSlider::setGrooveRadius(int radius)
+{
+    setStyleProperty(grooveRadius_, radius);
+}
+
 QColor RangeSlider::handleColor() const
 {
     return handleColor_;
 }
 void RangeSlider::setHandleColor(const QColor &c)
 {
-    handleColor_ = c;
-    syncNativeSliders();
-    update();
+    setStyleProperty(handleColor_, c);
 }
+
 QColor RangeSlider::handleBorderColor() const
 {
     return handleBorderColor_;
 }
 void RangeSlider::setHandleBorderColor(const QColor &c)
 {
-    handleBorderColor_ = c;
-    syncNativeSliders();
-    update();
+    setStyleProperty(handleBorderColor_, c);
 }
+
 QColor RangeSlider::handleHoverColor() const
 {
     return handleHoverColor_;
 }
 void RangeSlider::setHandleHoverColor(const QColor &c)
 {
-    handleHoverColor_ = c;
-    syncNativeSliders();
-    update();
+    setStyleProperty(handleHoverColor_, c);
 }
+
 QColor RangeSlider::handleHoverBorderColor() const
 {
     return handleHoverBorderColor_;
 }
 void RangeSlider::setHandleHoverBorderColor(const QColor &c)
 {
-    handleHoverBorderColor_ = c;
-    syncNativeSliders();
-    update();
+    setStyleProperty(handleHoverBorderColor_, c);
 }
+
 QColor RangeSlider::handlePressedColor() const
 {
     return handlePressedColor_;
 }
 void RangeSlider::setHandlePressedColor(const QColor &c)
 {
-    handlePressedColor_ = c;
-    syncNativeSliders();
-    update();
+    setStyleProperty(handlePressedColor_, c);
 }
+
 QColor RangeSlider::handlePressedBorderColor() const
 {
     return handlePressedBorderColor_;
 }
 void RangeSlider::setHandlePressedBorderColor(const QColor &c)
 {
-    handlePressedBorderColor_ = c;
-    syncNativeSliders();
-    update();
+    setStyleProperty(handlePressedBorderColor_, c);
 }
 
-int RangeSlider::trackHeight() const
+QColor RangeSlider::handleDisabledColor() const
 {
-    return trackHeight_;
+    return handleDisabledColor_;
 }
-void RangeSlider::setTrackHeight(int h)
+void RangeSlider::setHandleDisabledColor(const QColor &c)
 {
-    trackHeight_ = h;
-    syncNativeSliders();
-    updateGeometry();
-    update();
+    setStyleProperty(handleDisabledColor_, c);
 }
-int RangeSlider::trackRadius() const
-{
-    return trackRadius_;
-}
-void RangeSlider::setTrackRadius(int r)
-{
-    trackRadius_ = r;
-    syncNativeSliders();
-    update();
-}
+
 int RangeSlider::handleSize() const
 {
     return handleSize_;
 }
-void RangeSlider::setHandleSize(int s)
+void RangeSlider::setHandleSize(int size)
 {
-    handleSize_ = s;
-    syncNativeSliders();
-    updateGeometry();
-    update();
+    setStyleProperty(handleSize_, size, true);
 }
+
 int RangeSlider::handleRadius() const
 {
     return handleRadius_;
 }
-void RangeSlider::setHandleRadius(int r)
+void RangeSlider::setHandleRadius(int radius)
 {
-    handleRadius_ = r;
+    setStyleProperty(handleRadius_, radius);
+}
+
+int RangeSlider::handleBorderWidth() const
+{
+    return handleBorderWidth_;
+}
+void RangeSlider::setHandleBorderWidth(int width)
+{
+    setStyleProperty(handleBorderWidth_, width, true);
+}
+
+/**
+ * @brief Resets all custom QSS style properties back to their unset defaults.
+ *
+ * Called automatically during `RangeSliderStyle::polish` and `unpolish` so removed
+ * stylesheet rules cleanly revert back to native OS styling.
+ */
+void RangeSlider::resetStyleProperties()
+{
+    grooveColor_ = QColor();
+    addPageColor_ = QColor();
+    subPageColor_ = QColor();
+    subPageDisabledColor_ = QColor();
+
+    handleColor_ = QColor();
+    handleBorderColor_ = QColor();
+    handleHoverColor_ = QColor();
+    handleHoverBorderColor_ = QColor();
+    handlePressedColor_ = QColor();
+    handlePressedBorderColor_ = QColor();
+    handleDisabledColor_ = QColor();
+
+    grooveThickness_ = -1;
+    grooveRadius_ = -1;
+    handleSize_ = -1;
+    handleRadius_ = -1;
+    handleBorderWidth_ = -1;
+
     syncNativeSliders();
+    updateGeometry();
     update();
 }

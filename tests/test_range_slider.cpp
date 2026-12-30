@@ -1,20 +1,24 @@
 #include <QApplication>
+#include <QEvent>
 #include <QtTest>
 
 #include "range_slider.hpp"
 #include "range_slider_style.hpp"
 
-class TestRangeSlider : public QObject {
+class TestRangeSlider : public QObject
+{
     Q_OBJECT
 
-  private slots:
-    void initTestCase() {
+private slots:
+    void initTestCase()
+    {
         if (!qobject_cast<RangeSliderStyle *>(QApplication::style())) {
             QApplication::setStyle(new RangeSliderStyle());
         }
     }
 
-    void testClampingAndCrossing() {
+    void testClampingAndCrossing()
+    {
         RangeSlider slider;
         slider.setFrom(0.0);
         slider.setTo(100.0);
@@ -36,14 +40,15 @@ class TestRangeSlider : public QObject {
         QCOMPARE(slider.effectiveFirstValue(), 40.0);
         QCOMPARE(slider.effectiveSecondValue(), 85.0);
 
-        // Deaktivieren von Crossing sortiert die Werte automatisch zurück
+        // Disabling crossing automatically sorts values back into ascending order
         slider.setCrossingEnabled(false);
         QVERIFY(!slider.handlesCrossed());
         QCOMPARE(slider.firstValue(), 40.0);
         QCOMPARE(slider.secondValue(), 85.0);
     }
 
-    void testInvertedRangeAndMirrored() {
+    void testInvertedRangeAndMirrored()
+    {
         RangeSlider slider;
         slider.setFrom(100.0);
         slider.setTo(0.0);
@@ -52,7 +57,7 @@ class TestRangeSlider : public QObject {
         QCOMPARE(slider.effectiveFirstValue(), 80.0);
         QCOMPARE(slider.effectiveSecondValue(), 20.0);
 
-        // Bei from > to ist 80 das logische Minimum, daher blockiert firstValue bei 20
+        // With from > to, 20.0 is the lower numerical bound so firstValue stops at 20.0
         slider.setFirstValue(10.0);
         QCOMPARE(slider.firstValue(), 20.0);
 
@@ -60,7 +65,8 @@ class TestRangeSlider : public QObject {
         QVERIFY(slider.mirrored());
     }
 
-    void testSnapModesAndLive() {
+    void testSnapAlwaysAndSnapOnReleaseWithLive()
+    {
         RangeSlider slider(Qt::Horizontal);
         slider.resize(220, 30);
         slider.setFrom(0.0);
@@ -72,21 +78,37 @@ class TestRangeSlider : public QObject {
         slider.show();
         QVERIFY(QTest::qWaitForWindowExposed(&slider));
 
-        QSignalSpy spyFirst(&slider, &RangeSlider::firstMoved);
+        QSignalSpy spyMoved(&slider, &RangeSlider::firstMoved);
+        QSignalSpy spyChanged(&slider, &RangeSlider::firstValueChanged);
 
         const QPoint handle1Pos(static_cast<int>(slider.width() * 0.2), slider.height() / 2);
         const QPoint midTarget(static_cast<int>(slider.width() * 0.48), slider.height() / 2);
 
         QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, handle1Pos);
         QTest::mouseMove(&slider, midTarget);
-        QCOMPARE(spyFirst.count(), 0);
+        QCOMPARE(spyMoved.count(), 0);
+        QCOMPARE(spyChanged.count(), 0);
 
-        // Erst beim Loslassen rastet SnapOnRelease auf 4.0 ein und feuert firstMoved
+        // Snaps to 4.0 and emits both signals only upon mouse release
         QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, midTarget);
-        QCOMPARE(spyFirst.count(), 1);
+        QCOMPARE(spyMoved.count(), 1);
+        QCOMPARE(spyChanged.count(), 1);
         QCOMPARE(slider.effectiveFirstValue(), 4.0);
+
+        // Switch to SnapAlways + live = true
+        slider.setSnapMode(RangeSlider::SnapMode::SnapAlways);
+        slider.setLive(true);
+        const QPoint handle1At4(static_cast<int>(slider.width() * 0.4), slider.height() / 2);
+        const QPoint near6(static_cast<int>(slider.width() * 0.58), slider.height() / 2);
+
+        QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, handle1At4);
+        QTest::mouseMove(&slider, near6);
+        QCOMPARE(slider.effectiveFirstValue(), 6.0);
+        QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, near6);
     }
-    void testOverlappingHandles() {
+
+    void testOverlappingHandlesDragResolution()
+    {
         RangeSlider slider(Qt::Horizontal);
         slider.resize(220, 30);
         slider.setFrom(0.0);
@@ -107,7 +129,8 @@ class TestRangeSlider : public QObject {
         QCOMPARE(slider.effectiveSecondValue(), 5.0);
     }
 
-    void testGrooveClick() {
+    void testGrooveClickNearestHandle()
+    {
         RangeSlider slider(Qt::Horizontal);
         slider.resize(220, 30);
         slider.setFrom(0.0);
@@ -116,7 +139,7 @@ class TestRangeSlider : public QObject {
         slider.show();
         QVERIFY(QTest::qWaitForWindowExposed(&slider));
 
-        // Klick nahe Handle 2 (bei ~75%) bewegt Handle 2 statt Handle 1
+        // Click near handle 2 (~75%) moves handle 2 instead of handle 1
         const QPoint rightGroove(static_cast<int>(slider.width() * 0.75), slider.height() / 2);
         QTest::mouseClick(&slider, Qt::LeftButton, Qt::NoModifier, rightGroove);
 
@@ -124,7 +147,8 @@ class TestRangeSlider : public QObject {
         QVERIFY(slider.effectiveSecondValue() < 8.5);
     }
 
-    void testKeyboardWheelAndVertical() {
+    void testKeyboardWheelVerticalAndMirrored()
+    {
         RangeSlider slider(Qt::Vertical);
         QVERIFY(slider.vertical());
         QVERIFY(!slider.horizontal());
@@ -139,8 +163,16 @@ class TestRangeSlider : public QObject {
         QTest::keyClick(&slider, Qt::Key_Up);
         QCOMPARE(slider.effectiveFirstValue(), 5.0);
 
-        // Weiteres Hochdrehen per Mausrad muss bei 5.0 blockieren
-        QWheelEvent wheelUp(QPointF(10, 10), QPointF(10, 10), QPoint(0, 0), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        // Further wheel-up steps must clamp against handle 2 at 5.0
+        QWheelEvent wheelUp(
+            QPointF(10, 10),
+            QPointF(10, 10),
+            QPoint(0, 0),
+            QPoint(0, 120),
+            Qt::NoButton,
+            Qt::NoModifier,
+            Qt::NoScrollPhase,
+            false);
         QCoreApplication::sendEvent(&slider, &wheelUp);
         QCoreApplication::sendEvent(&slider, &wheelUp);
 
@@ -152,6 +184,258 @@ class TestRangeSlider : public QObject {
 
         QTest::keyClick(&slider, Qt::Key_End);
         QCOMPARE(slider.effectiveFirstValue(), 5.0);
+
+        // Mirrored mode reverses arrow key direction (5.0 -> 4.0 on Key_Up)
+        slider.setMirrored(true);
+        QTest::keyClick(&slider, Qt::Key_Up);
+        QCOMPARE(slider.effectiveFirstValue(), 4.0);
+    }
+    void testStepProgrammaticHelpersAndZeroSpanRange()
+    {
+        RangeSlider slider;
+        slider.setFrom(0.0);
+        slider.setTo(1.0);
+        slider.setStepSize(0.25);
+        slider.setValues(0.25, 0.75);
+
+        slider.firstIncrease();
+        QCOMPARE(slider.firstValue(), 0.50);
+        slider.firstDecrease();
+        QCOMPARE(slider.firstValue(), 0.25);
+
+        slider.secondDecrease();
+        QCOMPARE(slider.secondValue(), 0.50);
+        slider.secondIncrease();
+        QCOMPARE(slider.secondValue(), 0.75);
+
+        // Degenerate range (from == to) must safely map to position 0.0 without NaN
+        slider.setFrom(5.0);
+        slider.setTo(5.0);
+        QCOMPARE(slider.positionAt(5.0), 0.0);
+        QCOMPARE(slider.valueAt(0.5), 5.0);
+    }
+
+    void testRuntimeOrientationSwitch()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        QVERIFY(slider.horizontal());
+        QCOMPARE(slider.sizePolicy().horizontalPolicy(), QSizePolicy::Expanding);
+
+        QSignalSpy spyOrientation(&slider, &RangeSlider::orientationChanged);
+        slider.setOrientation(Qt::Vertical);
+
+        QCOMPARE(spyOrientation.count(), 1);
+        QVERIFY(slider.vertical());
+        QCOMPARE(slider.sizePolicy().verticalPolicy(), QSizePolicy::Expanding);
+    }
+
+    void testQssPolishAndUnpolishReset()
+    {
+        RangeSlider slider;
+        slider.setStyleSheet(R"(
+            RangeSlider {
+                qproperty-grooveThickness: 12;
+                qproperty-handleSize: 28;
+                qproperty-handleBorderWidth: 3;
+                qproperty-subPageColor: #ff6b35;
+                qproperty-handleColor: #ffffff;
+            }
+        )");
+        slider.ensurePolished();
+
+        QCOMPARE(slider.grooveThickness(), 12);
+        QCOMPARE(slider.handleSize(), 28);
+        QCOMPARE(slider.handleBorderWidth(), 3);
+        QCOMPARE(slider.subPageColor(), QColor("#ff6b35"));
+
+        // Clearing the stylesheet must reset all custom QSS properties back to unset defaults
+        slider.setStyleSheet(QString());
+        slider.ensurePolished();
+
+        QCOMPARE(slider.grooveThickness(), -1);
+        QCOMPARE(slider.handleSize(), -1);
+        QCOMPARE(slider.handleBorderWidth(), -1);
+        QVERIFY(!slider.subPageColor().isValid());
+        QVERIFY(!slider.handleColor().isValid());
+    }
+
+    void testExtremeHandleGeometryNoClipping()
+    {
+        for (Qt::Orientation orient : {Qt::Horizontal, Qt::Vertical}) {
+            RangeSlider slider(orient);
+            slider.setValues(0.0, 1.0);
+            slider.setStyleSheet(R"(
+                RangeSlider {
+                    qproperty-grooveThickness: 16;
+                    qproperty-handleSize: 64;
+                    qproperty-handleBorderWidth: 4;
+                    qproperty-handleColor: #ffffff;
+                }
+            )");
+            slider.ensurePolished();
+            slider.resize(slider.sizeHint());
+
+            QStyleOptionRangeSlider opt;
+            opt.initFrom(&slider);
+            opt.orientation = orient;
+            opt.firstVisualPosition = 0.0;
+            opt.secondVisualPosition = 1.0;
+            opt.grooveThickness = slider.grooveThickness();
+            opt.handleSize = slider.handleSize();
+            opt.handleBorderWidth = slider.handleBorderWidth();
+            opt.handleColor = slider.handleColor();
+
+            const QRect r1 = slider.style()->subControlRect(
+                RangeSliderStyle::CC_RangeSlider,
+                &opt,
+                QStyleOptionRangeSlider::SC_FirstHandle,
+                &slider);
+            const QRect r2 = slider.style()->subControlRect(
+                RangeSliderStyle::CC_RangeSlider,
+                &opt,
+                QStyleOptionRangeSlider::SC_SecondHandle,
+                &slider);
+
+            QCOMPARE(r1.width(), 68);
+            QCOMPARE(r1.height(), 68);
+            QVERIFY(slider.rect().contains(r1));
+            QVERIFY(slider.rect().contains(r2));
+        }
+    }
+
+    void testDisabledWidgetIgnoresInput()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        slider.resize(220, 30);
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        slider.setValues(2.0, 8.0);
+        slider.setEnabled(false);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+
+        QTest::mouseClick(&slider, Qt::LeftButton, Qt::NoModifier, slider.rect().center());
+        QTest::keyClick(&slider, Qt::Key_Right);
+
+        QCOMPARE(slider.firstValue(), 2.0);
+        QCOMPARE(slider.secondValue(), 8.0);
+    }
+    void testOverlappedHandlesAtRangeEdgesAndGrooveClick()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        slider.resize(220, 30);
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        slider.setCrossingEnabled(false);
+        slider.setValues(0.0, 0.0);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+
+        // Dragging right from overlapped (0.0, 0.0) must move only secondValue
+        const QPoint leftEdge(10, slider.height() / 2);
+        const QPoint midPoint(slider.width() / 2, slider.height() / 2);
+        QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, leftEdge);
+        QTest::mouseMove(&slider, midPoint);
+        QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, midPoint);
+
+        QCOMPARE(slider.effectiveFirstValue(), 0.0);
+        QVERIFY(slider.effectiveSecondValue() > 3.0);
+
+        // Groove click to the right of overlapped (5.0, 5.0) must move secondValue
+        slider.setValues(5.0, 5.0);
+        const QPoint rightGroove(static_cast<int>(slider.width() * 0.8), slider.height() / 2);
+        QTest::mouseClick(&slider, Qt::LeftButton, Qt::NoModifier, rightGroove);
+
+        QCOMPARE(slider.effectiveFirstValue(), 5.0);
+        QVERIFY(slider.effectiveSecondValue() > 5.0);
+    }
+
+    void testTouchDragThreshold()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        slider.resize(220, 30);
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        slider.setTouchDragThreshold(20.0);
+        slider.setValues(2.0, 8.0);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+
+        QPointingDevice *touchScreen = QTest::createTouchDevice();
+        const QPoint startPos(static_cast<int>(slider.width() * 0.2), slider.height() / 2);
+        const QPoint belowThreshold(startPos.x() + 10, startPos.y());
+        const QPoint aboveThreshold(startPos.x() + 45, startPos.y());
+
+        // Touch drag below threshold must not move the handle
+        QTest::touchEvent(&slider, touchScreen).press(0, startPos);
+        QTest::touchEvent(&slider, touchScreen).move(0, belowThreshold);
+        QCOMPARE(slider.effectiveFirstValue(), 2.0);
+
+        // Touch drag exceeding threshold starts moving the handle
+        QTest::touchEvent(&slider, touchScreen).move(0, aboveThreshold);
+        QVERIFY(slider.effectiveFirstValue() > 3.0);
+
+        QTest::touchEvent(&slider, touchScreen).release(0, aboveThreshold);
+    }
+
+    void testWheelHoverPriorityAndNonLeftClickIgnored()
+    {
+        RangeSlider slider(Qt::Horizontal);
+        slider.resize(220, 30);
+        slider.setFrom(0.0);
+        slider.setTo(10.0);
+        slider.setStepSize(1.0);
+        slider.setValues(2.0, 8.0);
+        slider.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&slider));
+
+        // Right-click must not alter values
+        QTest::mouseClick(&slider, Qt::RightButton, Qt::NoModifier, slider.rect().center());
+        QCOMPARE(slider.firstValue(), 2.0);
+        QCOMPARE(slider.secondValue(), 8.0);
+
+        // Query exact center of second handle via the internal reference QSlider
+        const auto *refSlider = slider.findChild<QSlider *>();
+        QVERIFY(refSlider != nullptr);
+
+        QStyleOptionRangeSlider opt;
+        opt.initFrom(&slider);
+        opt.orientation = Qt::Horizontal;
+        opt.firstVisualPosition = 0.2;
+        opt.secondVisualPosition = 0.8;
+        opt.referenceSlider = refSlider;
+
+        const QPoint handle2Pos = slider.style()
+                                      ->subControlRect(
+                                          RangeSliderStyle::CC_RangeSlider,
+                                          &opt,
+                                          QStyleOptionRangeSlider::SC_SecondHandle,
+                                          &slider)
+                                      .center();
+
+        // Send MouseMove directly to trigger RangeSlider::mouseMoveEvent hover detection
+        QMouseEvent hoverMove(
+            QEvent::MouseMove,
+            QPointF(handle2Pos),
+            QPointF(slider.mapToGlobal(handle2Pos)),
+            Qt::NoButton,
+            Qt::NoButton,
+            Qt::NoModifier);
+        QCoreApplication::sendEvent(&slider, &hoverMove);
+
+        QWheelEvent wheelDown(
+            QPointF(handle2Pos),
+            QPointF(slider.mapToGlobal(handle2Pos)),
+            QPoint(0, 0),
+            QPoint(0, -120),
+            Qt::NoButton,
+            Qt::NoModifier,
+            Qt::NoScrollPhase,
+            false);
+        QCoreApplication::sendEvent(&slider, &wheelDown);
+
+        QCOMPARE(slider.firstValue(), 2.0);
+        QCOMPARE(slider.secondValue(), 7.0);
     }
 };
 
