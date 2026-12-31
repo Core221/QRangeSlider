@@ -184,7 +184,7 @@ void RangeSlider::updateNativeHover(QSlider *slider, bool hovered, const QRect &
         return;
     }
 
-    const QPointF center = handleRect.center();
+    const QPointF center = slider->mapFromParent(handleRect.center());
     const QPointF outside(-20.0, -20.0);
     if (hovered) {
         QHoverEvent enter(QEvent::HoverEnter, center, center, outside);
@@ -214,7 +214,7 @@ void RangeSlider::updateNativePress(QSlider *slider, bool pressed, const QRect &
 
     const QEvent::Type type = pressed ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease;
     const Qt::MouseButtons buttons = pressed ? Qt::LeftButton : Qt::NoButton;
-    const QPointF center = handleRect.center();
+    const QPointF center = slider->mapFromParent(handleRect.center());
 
     QMouseEvent event(type, center, center, Qt::LeftButton, buttons, Qt::NoModifier);
     QCoreApplication::sendEvent(slider, &event);
