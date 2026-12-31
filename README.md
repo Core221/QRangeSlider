@@ -107,6 +107,7 @@ RangeSlider {
 | `effectiveFirstValue` | `double` *(read-only)* | `0.0` | Lower logical bound (`min`), even when handles are crossed. |
 | `effectiveSecondValue` | `double` *(read-only)* | `1.0` | Upper logical bound (`max`), even when handles are crossed. |
 | `crossingEnabled` | `bool` | `false` | Allows handles to pass each other. |
+| `rangeDraggingEnabled` | `bool` | `true` | Allows dragging the active span between both handles to shift the entire range at once. |
 | `handlesCrossed` | `bool` *(read-only)* | `false` | `true` when the handles have crossed past each other. |
 | `orientation` | `Qt::Orientation` | `Qt::Horizontal` | `Qt::Horizontal` or `Qt::Vertical`. |
 | `mirrored` | `bool` | `false` | Reverses visual direction (`from` at right/top). |
@@ -134,6 +135,7 @@ RangeSlider {
 | `void firstMoved()` / `void secondMoved()` | Emitted on interactive user movement. |
 | `void firstValueChanged(double)` / `void secondValueChanged(double)` | Emitted whenever the respective handle value changes. |
 | `void handlesCrossedChanged(bool crossed)` | Emitted when `handlesCrossed` changes state. |
+| `void rangeDraggingEnabledChanged(bool enabled)` | Emitted when whole-range dragging is enabled or disabled. |
 | `void fromChanged(double)` / `void toChanged(double)` | Emitted when range bounds change. |
 | `void tickPositionChanged(QSlider::TickPosition)` | Emitted when `tickPosition` changes. |
 | `void tickIntervalChanged(double)` | Emitted when `tickInterval` changes. |
