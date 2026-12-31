@@ -248,13 +248,30 @@ QRect RangeSliderStyle::handleRect(
     const double clampedPos = std::clamp(visualPos, 0.0, 1.0);
     const bool isHorizontal = (opt->orientation == Qt::Horizontal);
 
-    // Query unpadded native handle for OS reference metrics
+    const bool hasTopLeftTicks
+        = (opt->tickPosition == QSlider::TicksAbove || opt->tickPosition == QSlider::TicksBothSides);
+    const bool hasBottomRightTicks
+        = (opt->tickPosition == QSlider::TicksBelow || opt->tickPosition == QSlider::TicksBothSides);
+
+    const int tickSpace = effectiveTickLength(opt, widget) + effectiveTickOffset(opt, widget);
+    const int topLeftPad = hasTopLeftTicks ? tickSpace : 0;
+    const int bottomRightPad = hasBottomRightTicks ? tickSpace : 0;
+
+    // Subtract tick margins from the cross-axis so the OS centers the handle in the track area.
+    QRect trackRect = opt->rect;
+    if (isHorizontal) {
+        trackRect.adjust(0, topLeftPad, 0, -bottomRightPad);
+    } else {
+        trackRect.adjust(topLeftPad, 0, -bottomRightPad, 0);
+    }
+
+    // Query native handle inside the tick-adjusted track rectangle.
     QStyleOptionSlider sliderOpt;
     if (opt->referenceSlider) {
         sliderOpt.initFrom(opt->referenceSlider);
     }
     sliderOpt.orientation = opt->orientation;
-    sliderOpt.rect = opt->rect;
+    sliderOpt.rect = trackRect;
     sliderOpt.minimum = 0;
     sliderOpt.maximum = kVirtualMax;
     sliderOpt.upsideDown = !isHorizontal;
@@ -266,40 +283,28 @@ QRect RangeSliderStyle::handleRect(
                                                           &sliderOpt,
                                                           QStyle::SC_SliderHandle,
                                                           opt->referenceSlider)
-                                                    : opt->rect;
-
-    const bool hasTopLeftTicks
-        = (opt->tickPosition == QSlider::TicksAbove || opt->tickPosition == QSlider::TicksBothSides);
-    const int topTickSpace = hasTopLeftTicks ? (effectiveTickLength(opt, widget)
-                                                + effectiveTickOffset(opt, widget))
-                                             : 0;
+                                                    : trackRect;
 
     if (!opt->hasCustomHandle()) {
-        if (topTickSpace > 0) {
-            return isHorizontal ? nativeHandle.translated(0, topTickSpace)
-                                : nativeHandle.translated(topTickSpace, 0);
-        }
         return nativeHandle;
     }
 
     const int totalHandle = effectiveHandleSize(opt, widget);
     const double half = totalHandle / 2.0;
 
-    // 1. Cross-axis: keep OS center, shifting inward only if top ticks or radius exceed edge 0
+    // 1. Cross-axis: keep OS center (already centered within trackRect), clamping within track bounds
     const QPointF osCenter = QRectF(nativeHandle).center();
     double cx = osCenter.x();
     double cy = osCenter.y();
 
     if (isHorizontal) {
-        const double minCy = opt->rect.top() + topTickSpace + half;
-        if (cy < minCy) {
-            cy = minCy;
-        }
+        const double minCy = trackRect.top() + half;
+        const double maxCy = std::max(minCy, (trackRect.bottom() + 1) - half);
+        cy = std::clamp(cy, minCy, maxCy);
     } else {
-        const double minCx = opt->rect.left() + topTickSpace + half;
-        if (cx < minCx) {
-            cx = minCx;
-        }
+        const double minCx = trackRect.left() + half;
+        const double maxCx = std::max(minCx, (trackRect.right() + 1) - half);
+        cx = std::clamp(cx, minCx, maxCx);
     }
 
     // 2. Main-axis: travel cleanly from [left + half] to [right + 1 - half] (inverted for vertical)
@@ -519,7 +524,7 @@ QStyleOptionSlider RangeSliderStyle::initNativeGrooveOption(
 
     // Align native groove's cross-axis center with the calculated handle center
     // so oversized QSS handles paired with a native groove stay centered on the track.
-    if (opt->referenceSlider && opt->hasCustomHandle()) {
+    if (opt->referenceSlider) {
         const QRect nativeGroove = opt->referenceSlider->style()->subControlRect(
             QStyle::CC_Slider, &grooveOpt, QStyle::SC_SliderGroove, opt->referenceSlider);
         const QPointF handleCenter = QRectF(handleRect(opt, widget, 0.0)).center();

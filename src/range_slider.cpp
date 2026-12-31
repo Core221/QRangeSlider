@@ -81,24 +81,34 @@ void RangeSlider::syncSingleNativeSlider(QSlider *slider, const RangeHandle &han
     slider->setEnabled(isEnabled());
     slider->setTickPosition(QSlider::NoTicks);
 
-    // Offset helper geometry when top/left tickmarks reserve space above or left of the track.
+    // Offset helper geometry when tickmarks reserve space on either side of the track.
     const bool hasTopLeftTicks
         = (tickPosition_ == QSlider::TicksAbove || tickPosition_ == QSlider::TicksBothSides);
-    int topPad = 0;
-    int leftPad = 0;
-    if (hasTopLeftTicks) {
+    const bool hasBottomRightTicks
+        = (tickPosition_ == QSlider::TicksBelow || tickPosition_ == QSlider::TicksBothSides);
+
+    int topLeftPad = 0;
+    int bottomRightPad = 0;
+    if (hasTopLeftTicks || hasBottomRightTicks) {
         const int offset
             = (tickOffset_ >= 0)
                   ? tickOffset_
                   : style()->pixelMetric(QStyle::PM_SliderTickmarkOffset, nullptr, this);
         const int length = (tickLength_ > 0) ? tickLength_ : std::max(4, offset - 1);
-        if (orientation_ == Qt::Horizontal) {
-            topPad = offset + length;
-        } else {
-            leftPad = offset + length;
+        const int tickSpace = offset + length;
+        if (hasTopLeftTicks) {
+            topLeftPad = tickSpace;
+        }
+        if (hasBottomRightTicks) {
+            bottomRightPad = tickSpace;
         }
     }
-    slider->setGeometry(rect().adjusted(leftPad, topPad, 0, 0));
+
+    if (orientation_ == Qt::Horizontal) {
+        slider->setGeometry(rect().adjusted(0, topLeftPad, 0, -bottomRightPad));
+    } else {
+        slider->setGeometry(rect().adjusted(topLeftPad, 0, -bottomRightPad, 0));
+    }
 
     {
         QSignalBlocker blocker(slider);
