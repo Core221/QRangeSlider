@@ -83,29 +83,8 @@ public:
         : QStyleOptionComplex(Version, Type)
     {}
 
-    /**
-     * @brief Checks whether any custom QSS property affecting the groove or active span is set.
-     *
-     * @return True if custom groove rendering should be used; false for native OS groove slices.
-     */
-    bool hasCustomGroove() const
-    {
-        return grooveColor.isValid() || addPageColor.isValid() || subPageColor.isValid()
-               || subPageDisabledColor.isValid() || grooveThickness > 0 || grooveRadius >= 0;
-    }
-
-    /**
-     * @brief Checks whether any custom QSS property affecting the handles is set.
-     *
-     * @return True if custom handle rendering should be used; false to let native QSlider overlays draw them.
-     */
-    bool hasCustomHandle() const
-    {
-        return handleColor.isValid() || handleBorderColor.isValid() || handleHoverColor.isValid()
-               || handleHoverBorderColor.isValid() || handlePressedColor.isValid()
-               || handlePressedBorderColor.isValid() || handleDisabledColor.isValid()
-               || handleSize > 0 || handleRadius >= 0 || handleBorderWidth >= 0;
-    }
+    bool hasCustomGroove() const;
+    bool hasCustomHandle() const;
 };
 /**
  * @brief Custom QProxyStyle responsible for sizing, hit-testing, and painting a RangeSlider.

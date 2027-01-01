@@ -942,3 +942,27 @@ void HandleOnlySliderStyle::drawComplexControl(
     // Forward all other controls unchanged to the base style.
     QProxyStyle::drawComplexControl(control, option, painter, widget);
 }
+
+/**
+     * @brief Checks whether any custom QSS property affecting the groove or active span is set.
+     *
+     * @return True if custom groove rendering should be used; false for native OS groove slices.
+     */
+bool QStyleOptionRangeSlider::hasCustomGroove() const
+{
+    return grooveColor.isValid() || addPageColor.isValid() || subPageColor.isValid()
+           || subPageDisabledColor.isValid() || grooveThickness > 0 || grooveRadius >= 0;
+}
+
+/**
+     * @brief Checks whether any custom QSS property affecting the handles is set.
+     *
+     * @return True if custom handle rendering should be used; false to let native QSlider overlays draw them.
+     */
+bool QStyleOptionRangeSlider::hasCustomHandle() const
+{
+    return handleColor.isValid() || handleBorderColor.isValid() || handleHoverColor.isValid()
+           || handleHoverBorderColor.isValid() || handlePressedColor.isValid()
+           || handlePressedBorderColor.isValid() || handleDisabledColor.isValid() || handleSize > 0
+           || handleRadius >= 0 || handleBorderWidth >= 0;
+}
